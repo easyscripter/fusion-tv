@@ -1,0 +1,79 @@
+// node test.js [ссылка на плейлист]. Без ссылки гоняет только синтетические проверки.
+const assert = require('assert');
+const C = require('./core.js');
+
+// --- парсер ---
+const sample = [
+    '﻿#EXTM3U url-tvg="https://e/x.xml.gz,https://other"',
+    '#EXTINF:0 tvg-id="ch1" tvg-name="A" tvg-logo="http://l/a.png" tvg-rec="7", Первый HD',
+    '#EXTGRP:1. Federal/Федеральные',
+    'http://h/ch1/mono.m3u8?token=t',
+    '#EXTINF:-1 tvg-id="ch2" tvg-logo="bad" group-title="Кино" catchup="append" catchup-source="?s=${start}&e=${end}" catchup-days="3",B, C',
+    '#EXTVLCOPT:http-referrer=http://r/',
+    'http://h/ch2.m3u8|user-agent=UA',
+    '#EXTINF:0,Без урл', 'rtmp://nope', ''
+].join('\n');
+const p = C.parseM3U(sample);
+assert.strictEqual(p.epg, 'https://e/x.xml.gz');
+assert.strictEqual(p.channels.length, 2);
+const [a, b] = p.channels;
+assert.deepStrictEqual([a.id, a.name, a.group, a.groupOrder, a.logo], ['ch1', 'Первый HD', 'Federal/Федеральные', 1, 'http://l/a.png']);
+assert.deepStrictEqual(a.catchup, { type: 'shift', source: '', days: 7 });
+assert.deepStrictEqual([b.name, b.logo, b.group, b.referer, b.ua, b.url], ['C', '', 'Кино', 'http://r/', 'UA', 'http://h/ch2.m3u8']);
+assert.throws(() => C.parseM3U('<html>'));
+
+// --- архив ---
+assert.strictEqual(C.catchupUrl(a, 100, 200, 300), 'http://h/ch1/mono.m3u8?token=t&utc=100&lutc=300');
+assert.strictEqual(C.catchupUrl(b, 100, 200, 300), 'http://h/ch2.m3u8?s=100&e=200');
+assert.strictEqual(C.catchupUrl({ url: 'u', catchup: null }, 1, 2), '');
+
+// --- время XMLTV ---
+assert.strictEqual(C.xmltvTime('20261129123445 +0000'), Date.UTC(2026, 10, 29, 12, 34, 45) / 1000);
+assert.strictEqual(C.xmltvTime('20261129153445 +0300'), C.xmltvTime('20261129123445 +0000'));
+
+// --- XMLTV из синтетического потока: разрез посреди тега, фильтры по каналу и окну ---
+(async () => {
+    const xml = '<tv><channel id="ch1"><display-name>Первый</display-name></channel>' +
+        '<programme channel="ch1" start="20261201000000 +0000" stop="20261201010000 +0000"><title>Новости &amp; погода</title></programme>' +
+        '<programme channel="ch1" start="20261201020000 +0000" stop="20261201030000 +0000"><title><![CDATA[A <b> & B]]></title></programme>' +
+        '<programme channel="chX" start="20261201000000 +0000" stop="20261201010000 +0000"><title>Чужой</title></programme>' +
+        '<programme channel="ch1" start="20250101000000 +0000" stop="20250101010000 +0000"><title>Старое</title></programme></tv>';
+    const bytes = new TextEncoder().encode(xml);
+    const fakeFetch = async () => ({ ok: true, body: new ReadableStream({ start(c) { for (let i = 0; i < bytes.length; i += 37) c.enqueue(bytes.slice(i, i + 37)); c.close(); } }) });
+    const got = [];
+    const from = C.xmltvTime('20261130000000'), to = C.xmltvTime('20261203000000');
+    const n = await C.loadEpg('http://x/e.xml', { fetch: fakeFetch, accept: (id, s, e) => id === 'ch1' && e >= from && s <= to, onBatch: x => got.push(...x) });
+    assert.strictEqual(n, 2);
+    assert.strictEqual(got[0].title, 'Новости & погода');
+    assert.strictEqual(got[1].title, 'A <b> & B');
+
+    // числовые сущности: &#34; &#x22;
+    const q = await C.loadEpg('http://x/e.xml', { fetch: async () => ({ ok: true, body: new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('<programme channel="a" start="20261201000000" stop="20261201010000"><title>Миссия &#34;НЛО&#x22; &#171;x&#187;</title></programme>')); c.close(); } }) }), accept: () => true, onBatch: x => assert.strictEqual(x[0].title, 'Миссия "НЛО" «x»') });
+    assert.strictEqual(q, 1);
+
+    // поток без </programme> не должен копиться бесконечно
+    const endless = async () => ({ ok: true, body: new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('<programme x="' + 'a'.repeat(5 * 1024 * 1024))); c.close(); } }) });
+    await assert.rejects(C.loadEpg('http://x/e.xml', { fetch: endless, accept: () => true, onBatch() { } }), /слишком большой/);
+
+    // «=» внутри значения user-agent не теряется
+    assert.strictEqual(C.parseM3U('#EXTM3U\n#EXTINF:0,A\nhttp://h/a|user-agent=Mozilla/5.0 (x=y)&referer=http://r/').channels[0].ua, 'Mozilla/5.0 (x=y)');
+    console.log('synthetic ok');
+
+    // --- живые данные, если дана ссылка ---
+    const url = process.argv[2];
+    if (!url) return;
+    const pl = C.parseM3U(await (await fetch(url)).text());
+    const groups = {};
+    pl.channels.forEach(c => groups[c.group] = (groups[c.group] || 0) + 1);
+    console.log('channels', pl.channels.length, 'groups', Object.keys(groups).length, 'epg', pl.epg.replace(/\/\/([^/]+).*/, '//$1/...'));
+    const fav = pl.channels.slice(0, 5);
+    const want = new Set(fav.map(c => c.id));
+    const now = Math.floor(Date.now() / 1000);
+    let cnt = 0, peak = 0;
+    const t0 = Date.now();
+    await C.loadEpg(pl.epg, { accept: (id, s, e) => want.has(id) && e >= now - 7 * 86400 && s <= now + 2 * 86400, onBatch: x => cnt += x.length, onProgress: () => { peak = Math.max(peak, process.memoryUsage().rss); } });
+    console.log('epg full:', cnt, 'programmes for 5 channels,', ((Date.now() - t0) / 1000).toFixed(1), 's, peak rss', (peak / 1048576).toFixed(0), 'MB');
+    const f = fav[0];
+    const ex = await fetch(C.catchupUrl(f, now - 7200, now - 3600, now));
+    console.log('archive', f.name, ex.status, (await ex.text()).includes('dvr-'));
+})().catch(e => { console.error(e); process.exit(1); });

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ссылки для FusionTV</title>
+<style>
+body{font:16px system-ui;margin:0;padding:20px;background:#111;color:#eee;max-width:560px}
+input{width:100%;box-sizing:border-box;padding:12px;margin:6px 0 16px;border-radius:8px;border:1px solid #444;background:#222;color:#fff;font-size:16px}
+button{width:100%;padding:14px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-size:17px}
+#s{margin-top:16px;min-height:1.5em}
+</style></head><body>
+<h2>FusionTV: ссылки для ТВ</h2>
+<label>Плейлист M3U/M3U8</label><input id="pl" type="url" placeholder="https://...">
+<label>EPG (необязательно)</label><input id="epg" type="url" placeholder="https://.../epg.xml.gz">
+<button id="go">Отправить на ТВ</button><div id="s"></div>
+<script>
+var topic = location.hash.slice(1), s = document.getElementById('s');
+if (!/^lampa-iptv-[a-z0-9]+$/.test(topic)) s.textContent = 'Откройте страницу по QR-коду с ТВ';
+document.getElementById('go').onclick = function () {
+    var pl = document.getElementById('pl').value.trim(), epg = document.getElementById('epg').value.trim();
+    if (!pl && !epg) { s.textContent = 'Введите хотя бы одну ссылку'; return; }
+    fetch('https://ntfy.sh/' + topic, { method: 'POST', body: JSON.stringify({ playlist: pl, epg: epg }) })
+        .then(function (r) { s.textContent = r.ok ? 'Отправлено, смотрите на ТВ' : 'Ошибка ' + r.status; })
+        .catch(function () { s.textContent = 'Нет связи с ntfy.sh'; });
+};
+</script></body></html>
