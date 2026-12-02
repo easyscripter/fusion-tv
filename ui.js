@@ -531,6 +531,13 @@
                 left: function () { if (edgeShift(-1)) return; if (Navigator.canmove('left')) Navigator.move('left'); else Lampa.Controller.toggle('iptv_menu'); },
                 back: function () { Lampa.Controller.toggle('iptv_menu'); }
             });
+            // боковое меню Лампы, закрытие плеера и модальных окон возвращают управление в 'content';
+            // без него из бокового меню нельзя вернуться на экран плагина
+            Lampa.Controller.add('content', {
+                toggle: function () { Lampa.Controller.toggle('iptv_menu'); },
+                left: function () { Lampa.Controller.toggle('menu'); },
+                back: function () { Lampa.Activity.backward(); }
+            });
             Lampa.Controller.toggle('iptv_menu');
         };
 
