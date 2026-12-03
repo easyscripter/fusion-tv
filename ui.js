@@ -149,11 +149,6 @@
         Object.keys(S.epg).forEach(function (k) { var a = S.epg[k]; if (a.length) { lo = Math.min(lo, a[0][0]); hi = Math.max(hi, a[a.length - 1][1]); } });
         return (S.bounds = lo === Infinity ? { lo: now() - DAY, hi: now() + DAY } : { lo: lo, hi: hi });
     }
-    function progIndex(id, t) {
-        var a = S.epg[id] || [];
-        for (var i = 0; i < a.length; i++) if (a[i][0] <= t && t < a[i][1]) return i;
-        return -1;
-    }
 
     // прошедшие передачи в пределах срока архива канала (из плейлиста или заданного пользователем)
     function pastPrograms(ch) {
@@ -169,28 +164,21 @@
         Lampa.Storage.set(K.hist, h.slice(0, 30));
     }
 
-    // list — каналы текущей категории: по ним Лампа переключает каналы клавишами CH+/CH−, PgUp/PgDn и цифрами
+    // list — каналы текущей категории: по ним переключают каналы стрелки вверх/вниз, PgUp/PgDn и цифры
     function playLive(ch, list) {
-        remember(ch);
-        if (!Lampa.Player.iptv || !Lampa.Player.programReady) return Lampa.Player.play({ title: ch.name, url: ch.url });
-        list = list && list.indexOf(ch) >= 0 ? list : [ch];
-        Lampa.Player.iptv({
-            url: ch.url, locked: false, position: list.indexOf(ch), total: list.length,
-            onGetChannel: function (pos) {
-                var c = list[pos] || ch;
-                // каждый раз новый объект: Лампа сравнивает каналы по ссылке и иначе не переключится
-                var out = { name: c.name, group: c.group, url: c.url, icons: [], original: c };
-                Lampa.Player.programReady({ channel: out, position: Math.max(0, progIndex(c.id, now())), total: (S.epg[c.id] || []).length });
+        IptvPlayer.open(ch, list, {
+            progs: function (c) { return S.epg[c.id] || []; },
+            now: now, hm: hm, dayLabel: dayLabel, archiveDays: archiveDaysFor, catchupUrl: C.catchupUrl, onPlay: remember, isFav: isFav, toggleFav: toggleFav,
+            // категории для гида: все, избранное и группы плейлиста в порядке плейлиста
+            groups: function () {
+                var fav = arr(K.fav), by = {}, ord = {}, names = [];
+                var out = [{ name: 'Все каналы', list: S.channels }];
+                var fv = S.channels.filter(function (c) { return fav.indexOf(key(c)) >= 0; });
+                if (fv.length) out.push({ name: 'Избранное', list: fv });
+                S.channels.forEach(function (c) { if (!by[c.group]) { by[c.group] = []; ord[c.group] = c.groupOrder; names.push(c.group); } by[c.group].push(c); });
+                names.sort(function (a, b) { return ord[a] - ord[b]; }).forEach(function (g) { out.push({ name: g, list: by[g] }); });
                 return out;
-            },
-            onPlay: function (c) { remember(c.original); },
-            onGetProgram: function (c, pos, box) {
-                box = $(box).empty();
-                (S.epg[c.original.id] || []).slice(pos, pos + 2).forEach(function (p) {
-                    box.append($('<div style="padding:.2em 0"></div>').text(range(p) + '  ' + p[2]));
-                });
-            },
-            onMenu: function () { }
+            }
         });
     }
 
@@ -365,9 +353,9 @@
         function header(ws) {
             var h = listBox.find('.iptvl-head').empty();
             var hl = $('<div class="iptvl-hl"></div>'), ax = $('<div class="iptvl-ax"></div>');
-            [['◀ Раньше', -STEP], ['Позже ▶', STEP]].forEach(function (b) {
+            [['◀ Раньше', -STEP], ['К эфиру', 0], ['Позже ▶', STEP]].forEach(function (b) {
                 var el = $('<div class="iptvl-btn selector"></div>').text(b[0]);
-                el.on('hover:enter', function () { moveWindow(b[1]); });
+                el.on('hover:enter', function () { b[1] ? moveWindow(b[1]) : toNow(); });
                 el.on('hover:focus', function () { lastCard = el[0]; });
                 hl.append(el);
             });
@@ -464,6 +452,18 @@
             var lo = Math.min(ws, Math.max(now() - depth, b.lo)), hi = Math.max(ws, Math.min(now() + 2 * DAY, b.hi - 900));
             return Math.max(lo, Math.min(hi, ns));
         }
+        // окно времени возвращается к текущему эфиру, фокус — на передачу в эфире первой строки
+        function toNow() {
+            var was = winStart();
+            wsAbs = null; moved = false;
+            if (winStart() === was) return;
+            header(winStart());
+            tls.forEach(function (x) { fillTl(x.tl, x.ch); });
+            var n = listBox.find('.iptvl-row').first().find('.iptvl-pr.now');
+            lastCard = n.length ? n[0] : null;
+            if (Lampa.Controller.enabled && Lampa.Controller.enabled().name === 'iptv_list') Lampa.Controller.toggle('iptv_list');
+        }
+
         function moveWindow(delta, keep, target) {
             if (!delta) return;
             var dir = delta > 0 ? 1 : -1, ref = chans[0];
@@ -625,25 +625,35 @@
                 loadEpgCache().then(function () { self.load(); });
                 return;
             }
+            var zone = 'iptv_menu';
             var up = function () { if (Navigator.canmove('up')) Navigator.move('up'); else Lampa.Controller.toggle('head'); };
             Lampa.Controller.add('iptv_menu', {
-                toggle: function () { Lampa.Controller.collectionSet(menuScroll.render()); Lampa.Controller.collectionFocus(lastMenu || false, menuScroll.render()); },
+                toggle: function () { zone = 'iptv_menu'; Lampa.Controller.collectionSet(menuScroll.render()); Lampa.Controller.collectionFocus(lastMenu || false, menuScroll.render()); },
                 up: up, down: function () { Navigator.move('down'); },
                 right: function () { if (chans.length) Lampa.Controller.toggle('iptv_list'); },
                 left: function () { Lampa.Controller.toggle('menu'); },
                 back: function () { Lampa.Activity.backward(); }
             });
             Lampa.Controller.add('iptv_list', {
-                toggle: function () { Lampa.Controller.collectionSet(listBox); Lampa.Controller.collectionFocus(lastCard || false, listBox); },
+                toggle: function () { zone = 'iptv_list'; Lampa.Controller.collectionSet(listBox); Lampa.Controller.collectionFocus(lastCard || false, listBox); },
                 up: up, down: function () { Navigator.move('down'); },
                 right: function () { if (!edgeShift(1) && Navigator.canmove('right')) Navigator.move('right'); },
-                left: function () { if (edgeShift(-1)) return; if (Navigator.canmove('left')) Navigator.move('left'); else Lampa.Controller.toggle('iptv_menu'); },
+                left: function () {
+                    // с первой передачи строки фокус уходит на карточку канала (окно времени листают кнопка «Раньше», свайп и колесо)
+                    var foc = listBox.find('.iptvl-pr.focus');
+                    if (foc.length && foc[0] === foc.closest('.iptvl-row').find('.iptvl-pr').first()[0]) {
+                        var cell = foc.closest('.iptvl-row').find('.iptvl-ch');
+                        Lampa.Controller.collectionFocus(cell[0], listBox);
+                    } else if (Navigator.canmove('left')) Navigator.move('left');
+                    else Lampa.Controller.toggle('iptv_menu');
+                },
                 back: function () { Lampa.Controller.toggle('iptv_menu'); }
             });
             // боковое меню Лампы, закрытие плеера и модальных окон возвращают управление в 'content';
             // без него из бокового меню нельзя вернуться на экран плагина
             Lampa.Controller.add('content', {
-                toggle: function () { Lampa.Controller.toggle('iptv_menu'); },
+                // шапка и боковое меню Лампы входят сюда: возвращаем в ту зону плагина, откуда ушли (из бокового меню — это категории)
+                toggle: function () { Lampa.Controller.toggle(zone === 'iptv_list' && chans.length ? 'iptv_list' : 'iptv_menu'); },
                 left: function () { Lampa.Controller.toggle('menu'); },
                 back: function () { Lampa.Activity.backward(); }
             });

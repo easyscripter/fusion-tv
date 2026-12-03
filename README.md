@@ -15,8 +15,9 @@ https://easyscripter.github.io/fusion-tv/iptv.js
 ## Разработка
 
 ```sh
-sh build.sh   # собирает iptv.js из vendor/qrcode.js + core.js + ui.js
-node test.js  # тесты ядра (опционально: ссылка на плейлист для проверки на живых данных)
+sh build.sh        # собирает iptv.js из vendor/qrcode.js + core.js + player.js + ui.js
+node test.js       # тесты ядра (опционально: ссылка на плейлист для проверки на живых данных)
+node test-player.js # тесты экрана плеера на заглушках Лампы
 ```
 
 `iptv.js` — результат сборки, правьте `core.js` и `ui.js`. Код намеренно на ES5: Lampa работает на старых ТВ-браузерах.
