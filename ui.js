@@ -5,8 +5,8 @@
 
     var C = window.IptvCore, QR = window.IptvQR;
     var DAY = 86400, PAGE = 48;
-    var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto' };
-    var NAME = 'FusionTV', VERSION = '0.2';
+    var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult' };
+    var NAME = 'FusionTV', VERSION = '0.3', AUTHOR = 'easyscripter';
     // страница отправки с телефона лежит рядом с плагином
     var SENDER = (function () { try { return document.currentScript.src.replace(/[^\/]*$/, '') + 'send.html'; } catch (e) { return ''; } })();
     var NTFY = 'https://ntfy.sh/';
@@ -14,6 +14,17 @@
     var S = { channels: [], epgUrl: '', epg: {}, epgUpdated: 0, busy: false, onEpg: null, dirty: false };
 
     function autoOn() { var v = Lampa.Storage.get(K.auto, 'true'); return !(v === false || v === 'false' || v === '0' || v === 0); }
+    // срок архива в днях и период автообновления EPG в часах — из настроек
+    // срок архива: «авто» — из плейлиста (catchup-days у канала), иначе число дней, заданное пользователем; больше месяца не грузим
+    var ARCH_MAX = 30;
+    function archiveSetting() { var n = +Lampa.Storage.get(K.arch, 'auto'); return n > 0 ? Math.min(n, ARCH_MAX) : 0; }
+    function archiveDaysFor(ch) { if (!ch || !ch.catchup) return 0; return archiveSetting() || Math.min(ch.catchup.days || 0, ARCH_MAX); }
+    function everyHours() { var n = +Lampa.Storage.get(K.every, '24'); return n > 0 ? n : 24; }
+    function hideAdult() { var v = Lampa.Storage.get(K.adult, 'false'); return v === true || v === 'true' || v === '1' || v === 1; }
+    var ADULT = /взросл|(^|[^\d])18\s*\+|\+\s*18|for\s*adults?|adults?\s*only|^\s*adults?\s*$|xxx|эрот|erotic|porn|порно/i;
+    function flag(k, def) { var v = Lampa.Storage.get(k, def); return v === true || v === 'true' || v === '1' || v === 1; }
+    function recentOn() { return flag(K.recent, 'true'); }
+    function recentAdultOn() { return flag(K.recentAdult, 'true'); }
     function arr(k) { var v = Lampa.Storage.get(k, '[]'); return Array.isArray(v) ? v : []; }
     function key(ch) { return ch.id || ch.name; }
     function now() { return Math.floor(Date.now() / 1000); }
@@ -22,6 +33,13 @@
     function dm(t) { var d = new Date(t * 1000); return two(d.getDate()) + '.' + two(d.getMonth() + 1); }
     // Noty и Select вставляют текст в DOM как HTML, а названия каналов и передач приходят из внешних файлов: всё это экранируем
     function esc(s) { return $('<i>').text(s).html(); }
+    var WD = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+    // «Сегодня, 03.12» / «Вчера, 02.12» / «Пн, 30.11»: по заголовку видно, за какой день листается телегид
+    function dayLabel(t) {
+        var d = new Date(t * 1000), a = new Date(d.getFullYear(), d.getMonth(), d.getDate()), n = new Date(), b = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+        var diff = Math.round((a - b) / 86400000);
+        return (diff === 0 ? 'Сегодня' : diff === -1 ? 'Вчера' : diff === 1 ? 'Завтра' : WD[d.getDay()]) + ', ' + dm(t);
+    }
     function range(p) { return hm(p[0]) + '–' + hm(p[1]); }
     function isFav(ch) { return arr(K.fav).indexOf(key(ch)) >= 0; }
     function toggleFav(ch) {
@@ -55,11 +73,30 @@
 
     function loadEpgCache() {
         return kv('readonly', function (s) { return s.get('epg'); }).then(function (d) {
-            if (d) { S.epg = d.map; S.epgUpdated = d.updated; }
+            if (d) { S.epg = d.map; S.epgUpdated = d.updated; S.bounds = null; }
         }).catch(function () { });
     }
 
     // ---------- плейлист ----------
+    // S.raw — весь плейлист, S.channels — то, что видит пользователь (без категорий 18+, если так настроено)
+    function applyFilters() { S.channels = hideAdult() ? (S.raw || []).filter(function (c) { return !ADULT.test(c.group); }) : (S.raw || []); }
+
+    // настройки применяются сразу, без перезагрузки Лампы: экран плагина (если открыт) перестраивается через S.refresh,
+    // а если экрана нет, при следующем открытии всё загрузится заново
+    var applyTimer = null, applyReload = false;
+    function applySettings(reload) {
+        applyReload = applyReload || !!reload;
+        clearTimeout(applyTimer);
+        applyTimer = setTimeout(function () {
+            var rl = applyReload; applyReload = false;
+            if (!S.refresh) { S.dirty = true; return; }
+            S.dirty = false;
+            if (!rl) { applyFilters(); return S.refresh(); }
+            Lampa.Noty.show('Плейлист: загрузка...');
+            loadPlaylist().then(function () { Lampa.Noty.show('Плейлист обновлён: ' + S.channels.length + ' каналов'); S.refresh(); })
+                .catch(function (e) { Lampa.Noty.show(esc(String(e && e.message || e))); });
+        }, 300);
+    }
     function loadPlaylist() {
         var url = Lampa.Storage.get(K.url, '');
         if (!url) return Promise.reject(new Error('Ссылка на плейлист не задана'));
@@ -67,7 +104,7 @@
             new Lampa.Reguest().native(url, res, function (e) { rej(new Error('Не удалось загрузить плейлист' + (e && e.status ? ' [' + e.status + ']' : ''))); }, false, { dataType: 'text' });
         }).then(function (txt) {
             var p = C.parseM3U(String(txt));
-            S.channels = p.channels;
+            S.raw = p.channels; applyFilters();
             S.epgUrl = p.epg;
             return p;
         });
@@ -81,19 +118,21 @@
         if (S.busy) return Lampa.Noty.show('EPG уже обновляется');
         if (!url) return Lampa.Noty.show('Нет ссылки на EPG');
         S.busy = true;
-        // избранное и недавние: весь архив; остальные: только «сейчас и дальше», чтобы вместить 4000 каналов
-        var keep = {};
-        arr(K.fav).concat(arr(K.hist)).forEach(function (k) { keep[k] = 1; });
+        // избранное и недавние: весь архив; остальные: сутки назад и сутки вперёд, чтобы вместить 4000 каналов
+        var keep = {}, favs = {};
+        arr(K.fav).concat(arr(K.hist)).forEach(function (k) { favs[k] = 1; });
+        S.channels.forEach(function (c) { if (favs[key(c)]) keep[c.id || key(c)] = Math.max(archiveDaysFor(c), 1); });
+        Object.keys(favs).forEach(function (k) { if (!keep[k]) keep[k] = 1; });
         var t = now(), map = {}, shown = 0;
         Lampa.Noty.show('EPG: загрузка...');
         C.loadEpg(url, {
             fetch: window.fetch.bind(window),
-            accept: function (id, s, e) { return keep[id] ? (e >= t - 7 * DAY && s <= t + 2 * DAY) : (e >= t - 3600 * 3 && s <= t + 3600 * 12); },
-            onBatch: function (b) { b.forEach(function (p) { (map[p.ch] = map[p.ch] || []).push([p.start, p.end, p.title, p.desc.slice(0, 300)]); }); },
+            accept: function (id, s, e) { return keep[id] ? (e >= t - keep[id] * DAY && s <= t + 2 * DAY) : (e >= t - DAY && s <= t + DAY); },
+            onBatch: function (b) { b.forEach(function (p) { (map[p.ch] = map[p.ch] || []).push([p.start, p.end, p.title, p.end <= t ? '' : p.desc.slice(0, 300)]); }); },
             onProgress: function (n) { var m = Math.floor(n / 52428800); if (m > shown) { shown = m; Lampa.Noty.show('EPG: обработано ' + (m * 50) + ' МБ'); } }
         }).then(function () {
             Object.keys(map).forEach(function (k) { map[k].sort(function (a, b) { return a[0] - b[0]; }); });
-            S.epg = map; S.epgUpdated = Date.now();
+            S.epg = map; S.epgUpdated = Date.now(); S.bounds = null;
             Lampa.Noty.show('EPG обновлён');
             if (S.onEpg) S.onEpg();
             // без IndexedDB EPG просто живёт до закрытия Лампы
@@ -103,20 +142,28 @@
         }).then(function () { S.busy = false; });
     }
 
+    // реальные границы загруженного EPG: дальше них таймлайн листать незачем, там пусто
+    function epgBounds() {
+        if (S.bounds) return S.bounds;
+        var lo = Infinity, hi = 0;
+        Object.keys(S.epg).forEach(function (k) { var a = S.epg[k]; if (a.length) { lo = Math.min(lo, a[0][0]); hi = Math.max(hi, a[a.length - 1][1]); } });
+        return (S.bounds = lo === Infinity ? { lo: now() - DAY, hi: now() + DAY } : { lo: lo, hi: hi });
+    }
     function progIndex(id, t) {
         var a = S.epg[id] || [];
         for (var i = 0; i < a.length; i++) if (a[i][0] <= t && t < a[i][1]) return i;
         return -1;
     }
 
-    // прошедшие передачи в пределах глубины архива канала
+    // прошедшие передачи в пределах срока архива канала (из плейлиста или заданного пользователем)
     function pastPrograms(ch) {
-        var t = now(), days = ch.catchup ? ch.catchup.days : 0;
+        var t = now(), days = archiveDaysFor(ch);
         return (S.epg[ch.id] || []).filter(function (p) { return p[1] <= t && p[0] >= t - days * DAY; });
     }
 
     // ---------- воспроизведение ----------
     function remember(ch) {
+        if (!recentOn() || (!recentAdultOn() && ADULT.test(ch.group || ''))) return;
         var h = arr(K.hist).filter(function (k) { return k !== key(ch); });
         h.unshift(key(ch));
         Lampa.Storage.set(K.hist, h.slice(0, 30));
@@ -153,16 +200,33 @@
         Lampa.Player.playlist(list.slice(i, i + 20).map(conv));
     }
 
+    // архив до 30 дней: сначала выбор дня, затем передачи этого дня, чтобы в списке не было сотен пунктов
     function archiveMenu(ch, back) {
         var list = pastPrograms(ch);
         if (!list.length) { Lampa.Noty.show('Нет программы в EPG. Добавьте канал в избранное и обновите EPG'); return back(); }
-        var items = list.slice().reverse().slice(0, 200).map(function (p) { return { title: esc(dm(p[0]) + ' ' + hm(p[0]) + '  ' + p[2]), p: p }; });
-        Lampa.Select.show({
-            title: 'Архив: ' + esc(ch.name),
-            items: items,
-            onSelect: function (a) { playArchive(ch, list, list.indexOf(a.p)); },
-            onBack: back
+        var days = [], by = {};
+        list.slice().reverse().forEach(function (p) {
+            var d = dayLabel(p[0]);
+            if (!by[d]) { by[d] = []; days.push(d); }
+            by[d].push(p);
         });
+        function pickDay() {
+            Lampa.Select.show({
+                title: 'Архив: ' + esc(ch.name),
+                items: days.map(function (d) { return { title: esc(d) + ' (' + by[d].length + ')', d: d }; }),
+                onSelect: function (a) { setTimeout(function () { pickProgram(a.d); }, 0); },
+                onBack: back
+            });
+        }
+        function pickProgram(d) {
+            Lampa.Select.show({
+                title: esc(ch.name + ' · ' + d),
+                items: by[d].map(function (p) { return { title: esc(hm(p[0]) + '  ' + p[2]), p: p }; }),
+                onSelect: function (a) { playArchive(ch, list, list.indexOf(a.p)); },
+                onBack: function () { setTimeout(pickDay, 0); }
+            });
+        }
+        pickDay();
     }
 
     // ---------- ввод ссылок: пульт и QR ----------
@@ -209,7 +273,8 @@
     }
 
     // ---------- экран: слева категории, справа телегид-таймлайн ----------
-    var SPAN = 4 * 3600, BACK = 3600, STEP = 3 * 3600, ROWS = 24;
+    // окно телегида шириной SPAN листается по границам передач
+    var SPAN = 4 * 3600, STEP = SPAN, ROWS = 24;
     var CSS = '.iptvl{display:flex;padding:0 1.5em;box-sizing:border-box}' +
         '.iptvl__menu{width:14em;flex-shrink:0;position:relative}' +
         '.iptvl__list{flex:1;min-width:0;padding-left:1em;display:flex;flex-direction:column}.iptvl__scr{flex:1;min-height:0;position:relative;overflow:hidden}' +
@@ -217,10 +282,10 @@
         '.iptvl__menu .scroll,.iptvl__scr .scroll{height:100%}' +
         '.iptvl-cat{padding:.7em 1em;border-radius:.4em;font-size:1.1em;display:flex;justify-content:space-between}' +
         '.iptvl-cat.active{background:rgba(255,255,255,.12)}.iptvl-cat.focus{background:#fff;color:#000}.iptvl-cat span{opacity:.5;margin-left:.5em}' +
-        '.iptvl-head{display:flex;height:2.6em;align-items:stretch;margin-bottom:.4em}' +
+        '.iptvl-head{display:flex;height:3.8em;align-items:stretch;margin-bottom:.4em}' +
         '.iptvl-hl{width:12em;flex-shrink:0;display:flex;gap:.4em;padding-right:.5em}' +
         '.iptvl-btn{flex:1;border-radius:.4em;background:rgba(255,255,255,.12);display:flex;align-items:center;justify-content:center;font-size:.95em}.iptvl-btn.focus{background:#fff;color:#000}' +
-        '.iptvl-ax{flex:1;position:relative}.iptvl-tick{position:absolute;top:0;bottom:0;border-left:1px solid rgba(255,255,255,.25);padding-left:.4em;font-size:.9em;opacity:.8;display:flex;align-items:center}' +
+        '.iptvl-ax{flex:1;position:relative}.iptvl-date{position:absolute;top:0;left:0;right:0;height:1.5em;font-weight:600;font-size:1em;display:flex;align-items:center}.iptvl-tick{position:absolute;top:1.5em;bottom:0;border-left:1px solid rgba(255,255,255,.25);padding-left:.4em;font-size:.9em;opacity:.8;display:flex;align-items:center}' +
         '.iptvl-row{display:flex;height:4.4em;margin-bottom:.35em}' +
         '.iptvl-ch{width:12em;flex-shrink:0;display:flex;align-items:center;padding:0 .6em;border-radius:.4em;background:rgba(255,255,255,.08);margin-right:.5em;position:relative}.iptvl-ch.focus{background:#fff;color:#000}' +
         '.iptvl-ch__img{width:3.2em;height:3em;flex-shrink:0;display:flex;align-items:center;justify-content:center;margin-right:.6em}.iptvl-ch__img img{max-width:100%;max-height:100%;object-fit:contain}' +
@@ -238,7 +303,7 @@
         var listBox = html.find('.iptvl__list');
         var menuScroll = new Lampa.Scroll({ mask: true, over: true });
         var listScroll = new Lampa.Scroll({ mask: true, over: true, step: 250 });
-        var lastMenu, lastCard, cat = 'fav', chans = [], shown = 0, grid, inited = false, shift = 0, menuEls = {}, query = '', tls = [], self = this;
+        var lastMenu, lastCard, cat = 'fav', chans = [], shown = 0, grid, inited = false, wsAbs = null, moved = false, refRow = null, menuEls = {}, query = '', tls = [], self = this;
 
         // подгрузка строк при прокрутке колесом/мышью, где фокус не двигается
         function ensure() {
@@ -271,13 +336,14 @@
         function recentChannels() {
             var by = {};
             S.channels.forEach(function (c) { by[key(c)] = c; });
-            return arr(K.hist).map(function (k) { return by[k]; }).filter(Boolean);
+            return arr(K.hist).map(function (k) { return by[k]; }).filter(function (c) { return c && (recentAdultOn() || !ADULT.test(c.group || '')); });
         }
 
         function buildMenu() {
             var groups = {}, order = {};
             S.channels.forEach(function (c) { groups[c.group] = (groups[c.group] || 0) + 1; order[c.group] = c.groupOrder; });
-            var list = [{ id: 'search', name: 'Поиск', n: query }, { id: 'fav', name: '★ Избранное', n: favChannels().length }, { id: 'recent', name: 'Недавнее', n: recentChannels().length }, { id: 'all', name: 'Все', n: S.channels.length }];
+            var list = [{ id: 'search', name: 'Поиск', n: query }, { id: 'fav', name: '★ Избранное', n: favChannels().length }, { id: 'all', name: 'Все', n: S.channels.length }];
+            if (recentOn()) list.splice(2, 0, { id: 'recent', name: 'Недавнее', n: recentChannels().length });
             Object.keys(groups).sort(function (a, b) { return order[a] - order[b]; }).forEach(function (g) { list.push({ id: 'g:' + g, name: g, n: groups[g] }); });
             menuScroll.clear(); menuScroll.reset(); menuEls = {};
             list.forEach(function (e) {
@@ -299,7 +365,7 @@
         function header(ws) {
             var h = listBox.find('.iptvl-head').empty();
             var hl = $('<div class="iptvl-hl"></div>'), ax = $('<div class="iptvl-ax"></div>');
-            [['◀ −3 ч', -STEP], ['+3 ч ▶', STEP]].forEach(function (b) {
+            [['◀ Раньше', -STEP], ['Позже ▶', STEP]].forEach(function (b) {
                 var el = $('<div class="iptvl-btn selector"></div>').text(b[0]);
                 el.on('hover:enter', function () { moveWindow(b[1]); });
                 el.on('hover:focus', function () { lastCard = el[0]; });
@@ -309,10 +375,15 @@
             for (var t = first; t < ws + SPAN; t += 3600) {
                 $('<div class="iptvl-tick"></div>').css('left', ((t - ws) / SPAN * 100) + '%').text(hm(t) + (hm(t) === '00:00' ? ' ' + dm(t) : '')).appendTo(ax);
             }
+            var d1 = dayLabel(ws), d2 = dayLabel(ws + SPAN - 1);
+            $('<div class="iptvl-date"></div>').text(d1 === d2 ? d1 : d1 + ' → ' + d2).prependTo(ax);
             h.append(hl).append(ax);
         }
 
         function showCat(id, focusList) {
+            // начало окна пересчитываем, пока пользователь сам не листал (EPG мог прийти позже) и при смене категории
+            if (id !== cat || !moved) { wsAbs = null; moved = false; }
+            refRow = null;
             cat = id;
             if (id !== 'search') Lampa.Storage.set(K.cat, id);
             var q = query.toLowerCase();
@@ -328,7 +399,13 @@
             if (focusList && chans.length) Lampa.Controller.toggle('iptv_list');
         }
 
-        function winStart() { return Math.floor((now() - BACK) / 900) * 900 + shift; }
+        // начало окна — начало передачи, а не круглый час: сначала передача, идущая сейчас на первом канале списка
+        function initialStart() {
+            var t = now(), a = chans.length ? (S.epg[chans[0].id] || []) : [];
+            for (var i = 0; i < a.length; i++) if (a[i][0] <= t && t < a[i][1]) return a[i][0] > t - SPAN + 900 ? a[i][0] : t - 3600;
+            return Math.floor((t - 3600) / 900) * 900;
+        }
+        function winStart() { if (wsAbs === null) wsAbs = initialStart(); return wsAbs; }
 
         function row(ch) {
             var fav = isFav(ch);
@@ -346,7 +423,7 @@
             return el;
         }
 
-        function focusOf(n) { return function () { lastCard = n[0]; listScroll.update(n); if (n.closest('.iptvl-row').index() >= shown - 6) more(true); }; }
+        function focusOf(n) { return function () { lastCard = n[0]; refRow = n.closest('.iptvl-row')[0] || refRow; listScroll.update(n); if (n.closest('.iptvl-row').index() >= shown - 6) more(true); }; }
 
         // таймлайн одного канала; перерисовывается на месте при сдвиге окна, чтобы не терять вертикальную прокрутку
         function fillTl(tl, ch) {
@@ -357,7 +434,7 @@
                 var l = Math.max(p[0], ws), r = Math.min(p[1], we);
                 var b = $('<div class="iptvl-pr selector"><div class="iptvl-pr__t"></div><div class="iptvl-pr__n"></div></div>')
                     .css({ left: ((l - ws) / SPAN * 100) + '%', width: ((r - l) / SPAN * 100) + '%' })
-                    .toggleClass('past', p[1] <= t).toggleClass('now', p[0] <= t && t < p[1]);
+                    .data('p', p).toggleClass('past', p[1] <= t).toggleClass('now', p[0] <= t && t < p[1]);
                 b.find('.iptvl-pr__t').text(range(p));
                 b.find('.iptvl-pr__n').text(p[2]);
                 b.on('hover:focus', focusOf(b)).on('hover:long', function () { cardMenu(ch); }).on('hover:enter', function () {
@@ -370,15 +447,39 @@
             if (t >= ws && t < we) tl.append($('<div class="iptvl-now"></div>').css('left', ((t - ws) / SPAN * 100) + '%'));
         }
 
-        // сдвиг окна телегида: кнопки ±3 ч и свайп по таймлайну
-        // keep — строка в фокусе (пульт): после сдвига фокус остаётся в ней, на крайней передаче окна
-        function moveWindow(delta, keep) {
+        // листание по передачам: окно перескакивает к границе следующей (или предыдущей) передачи канала в фокусе, а не на фиксированное число часов
+        // dir — знак сдвига; keep — строка в фокусе (пульт): по её программе считаем границу и в ней же остаётся фокус
+        function nextStart(ref, dir) {
+            var ws = winStart(), we = ws + SPAN, a = S.epg[ref.id] || [], ns = null, i;
+            if (dir > 0) { for (i = 0; i < a.length; i++) if (a[i][1] > we) { ns = a[i][0] > ws ? a[i][0] : we; break; } }
+            else { for (i = a.length - 1; i >= 0; i--) if (a[i][0] < ws) { ns = a[i][0]; break; } }
+            if (ns === null) ns = ws + dir * SPAN;
+            if (Math.abs(ns - ws) < 900) ns = ws + dir * 900;
+            return clampStart(ns, ref);
+        }
+        // окно не уходит глубже архива опорного канала (его срок и его EPG) и дальше его EPG вперёд, но и не выталкивает текущее положение
+        function clampStart(ns, ref) {
+            var ws = winStart(), a = (ref && S.epg[ref.id]) || [], b = a.length ? { lo: a[0][0], hi: a[a.length - 1][1] } : epgBounds();
+            var depth = Math.max(archiveDaysFor(ref), 1) * DAY;
+            var lo = Math.min(ws, Math.max(now() - depth, b.lo)), hi = Math.max(ws, Math.min(now() + 2 * DAY, b.hi - 900));
+            return Math.max(lo, Math.min(hi, ns));
+        }
+        function moveWindow(delta, keep, target) {
             if (!delta) return;
-            shift += delta; lastCard = null;
+            var dir = delta > 0 ? 1 : -1, ref = chans[0];
+            if (keep && keep.length) { var x = tls.filter(function (y) { return y.tl[0] === keep.find('.iptvl-tl')[0]; })[0]; if (x) ref = x.ch; }
+            if (!(keep && keep.length) && refRow) { var y = tls.filter(function (z) { return z.tl.closest('.iptvl-row')[0] === refRow; })[0]; if (y) ref = y.ch; }
+            if (!ref) return;
+            var next = target ? clampStart(target[0], ref) : nextStart(ref, dir);
+            if (next === winStart()) return;
+            wsAbs = next; moved = true; lastCard = null;
             header(winStart());
             tls.forEach(function (x) { fillTl(x.tl, x.ch); });
             if (keep && keep.length) {
-                var prs = keep.find('.iptvl-pr'), n = delta > 0 ? prs.first() : prs.last();
+                // с пульта фокус переходит на соседнюю передачу (target); при листании кнопкой — на текущую, иначе на крайнюю
+                var prs = keep.find('.iptvl-pr'), cur = prs.filter('.now');
+                var n = target ? prs.filter(function () { return $(this).data('p') === target; }) : (cur.length ? cur : dir > 0 ? prs.first() : prs.last());
+                if (!n.length) n = dir > 0 ? prs.first() : prs.last();
                 lastCard = (n.length ? n : keep.find('.iptvl-ch'))[0];
             }
             if (Lampa.Controller.enabled && Lampa.Controller.enabled().name === 'iptv_list') Lampa.Controller.toggle('iptv_list');
@@ -386,20 +487,23 @@
 
         // пульт: у края окна стрелка сдвигает таймлайн, если дальше в EPG есть передачи
         function focusRow() { return listBox.find('.iptvl-pr.focus').closest('.iptvl-row'); }
+        // стрелка двигает фокус на соседнюю передачу; окно листается, только когда соседней передачи в нём нет:
+        // тогда следующая (предыдущая) передача становится первой в окне
         function edgeShift(dir) {
             var row = focusRow();
             if (!row.length) return false;
-            var p = (S.epg[tls.filter(function (x) { return x.tl[0] === row.find('.iptvl-tl')[0]; })[0].ch.id] || []);
-            var ws = winStart(), we = ws + SPAN;
-            if (dir > 0 && p.length && p[p.length - 1][1] > we) { moveWindow(STEP, row); return true; }
-            if (dir < 0 && p.length && p[0][0] < ws && row.find('.iptvl-pr').first().hasClass('focus')) { moveWindow(-STEP, row); return true; }
-            return false;
+            var prs = row.find('.iptvl-pr'), foc = prs.filter('.focus'), cur = foc.data('p');
+            if (!cur || !(dir > 0 ? foc[0] === prs.last()[0] : foc[0] === prs.first()[0])) return false;
+            var a = S.epg[tls.filter(function (x) { return x.tl[0] === row.find('.iptvl-tl')[0]; })[0].ch.id] || [], i = a.indexOf(cur), q = a[i + dir];
+            if (!q) return false;
+            moveWindow(dir, row, q);
+            return true;
         }
 
-        // свайп пальцем и перетаскивание мышью: окно едет за указателем, шаг 15 минут; вертикальную прокрутку не трогаем
+        // свайп пальцем и перетаскивание мышью: один жест листает один блок; вертикальную прокрутку не трогаем
         var drag = null, dragged = false;
         function dragStart(x, y, target) {
-            drag = $(target).closest('.iptvl-tl, .iptvl-ax').length ? { x: x, y: y, w: html.find('.iptvl-tl').first().width() || 1 } : null;
+            drag = $(target).closest('.iptvl-tl, .iptvl-ax').length ? { x: x, y: y } : null;
         }
         function dragEnd(x, y) {
             var s = drag; drag = null;
@@ -407,7 +511,7 @@
             var dx = x - s.x, dy = y - s.y;
             if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
             dragged = true; setTimeout(function () { dragged = false; }, 0);
-            moveWindow(Math.round(-dx / s.w * SPAN / 900) * 900);
+            moveWindow(dx < 0 ? STEP : -STEP);
         }
         html.on('touchstart', function (e) { var t = e.originalEvent.touches; if (t.length === 1) dragStart(t[0].clientX, t[0].clientY, e.target); else drag = null; });
         html.on('touchend touchcancel', function (e) { var t = e.originalEvent.changedTouches; if (t && t.length) dragEnd(t[0].clientX, t[0].clientY); else drag = null; });
@@ -425,7 +529,7 @@
             e.preventDefault();
             if (Date.now() - wheelAt < 150) return;
             wheelAt = Date.now();
-            moveWindow(d > 0 ? 3600 : -3600);
+            moveWindow(d > 0 ? STEP : -STEP);
         });
 
         // «Все» — 4000+ каналов, поэтому строки рисуем порциями по мере прокрутки
@@ -442,7 +546,7 @@
         function cardMenu(ch) {
             var fav = isFav(ch);
             var items = [{ title: 'Смотреть', act: 'play' }, { title: fav ? 'Убрать из избранного' : 'В избранное', act: 'fav' }];
-            if (ch.catchup) items.push({ title: 'Архив (' + ch.catchup.days + ' дн.)', act: 'arch' });
+            if (ch.catchup) items.push({ title: 'Архив (' + archiveDaysFor(ch) + ' дн.)', act: 'arch' });
             var back = function () { Lampa.Controller.toggle('iptv_list'); };
             Lampa.Select.show({
                 title: esc(ch.name), items: items, onBack: back,
@@ -494,11 +598,11 @@
             this.activity.loader(true);
             loadPlaylist().then(function () {
                 var saved = Lampa.Storage.get(K.cat, 'fav');
-                cat = saved === 'fav' && !favChannels().length ? 'all' : saved;
+                cat = (saved === 'fav' && !favChannels().length) || (saved === 'recent' && !recentOn()) || (saved.indexOf('g:') === 0 && !S.channels.some(function (c) { return 'g:' + c.group === saved; })) ? 'all' : saved;
                 buildMenu(); showCat(cat, false);
-                if (autoOn() && Date.now() - S.epgUpdated > DAY * 1000 && epgUrl()) updateEpg();
+                if (autoOn() && Date.now() - S.epgUpdated > everyHours() * 3600000 && epgUrl()) updateEpg();
             }).catch(function (e) {
-                S.channels = []; buildMenu(); showCat('all', false);
+                S.raw = []; S.channels = []; buildMenu(); showCat('all', false);
                 grid.empty().append($('<div class="iptvl-empty"></div>').text(e.message + '. Добавьте плейлист в Настройки → FusionTV.'));
             }).then(function () { self.activity.loader(false); self.start(); });
         };
@@ -513,6 +617,11 @@
             if (!inited) {
                 inited = true;
                 S.onEpg = function () { showCat(cat, false); buildMenu(); };
+                S.refresh = function () {
+                    if (cat === 'recent' && !recentOn()) cat = 'all';
+                    if (cat.indexOf('g:') === 0 && !S.channels.some(function (c) { return 'g:' + c.group === cat; })) cat = 'all';
+                    buildMenu(); showCat(cat, false);
+                };
                 loadEpgCache().then(function () { self.load(); });
                 return;
             }
@@ -543,7 +652,7 @@
 
         this.pause = function () { };
         this.stop = function () { };
-        this.destroy = function () { $(window).off('resize', fit).off('mouseup', mouseUp); S.onEpg = null; menuScroll.destroy(); listScroll.destroy(); html.remove(); };
+        this.destroy = function () { $(window).off('resize', fit).off('mouseup', mouseUp); S.onEpg = null; S.refresh = null; menuScroll.destroy(); listScroll.destroy(); html.remove(); };
     }
 
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 21h6M12 17v4"/><path d="M10.5 8.5v5l4-2.5z" fill="currentColor"/></svg>';
@@ -551,30 +660,56 @@
     function addSettings() {
         var C0 = 'iptv_lite', api = Lampa.SettingsApi;
         if (!api) return;
-        var P = function (param, field, extra) { api.addParam(Object.assign({ component: C0, param: param, field: field }, extra || {})); };
+        var P = function (comp, param, field, extra) { api.addParam(Object.assign({ component: comp, param: param, field: field }, extra || {})); };
         var stamp = function () { return S.epgUpdated ? ' (обновлён ' + dm(S.epgUpdated / 1000) + ' ' + hm(S.epgUpdated / 1000) + ')' : ''; };
         var label = function (text) { return function (item) { item.find('.settings-param__name').text(text()); }; };
+        var dirty = function () { applySettings(false); }, reloadList = function () { applySettings(true); };
         api.addComponent({ component: C0, name: NAME, icon: ICON });
 
-        P({ type: 'title' }, { name: 'Источники' });
-        P({ name: K.url, type: 'input', values: '', default: '', placeholder: 'https://.../playlist.m3u8' }, { name: 'Ссылка на плейлист', description: 'M3U или M3U8' }, { onChange: function () { S.dirty = true; } });
-        P({ type: 'button' }, { name: 'Ввести ссылки с телефона (QR)' }, { onChange: function () { qrFlow(function (got) { if (got) { S.dirty = true; refreshSettings(); } }); } });
-
-        P({ type: 'title' }, { name: 'Программа передач (EPG)' });
-        P({ name: K.epg, type: 'input', values: '', default: '', placeholder: 'пусто: из плейлиста' }, { name: 'Ссылка на EPG', description: '.xml или .xml.gz. Если пусто, берётся адрес из плейлиста' });
-        P({ type: 'button' }, { name: 'Обновить EPG сейчас' }, { onRender: label(function () { return 'Обновить EPG сейчас' + stamp(); }), onChange: updateEpg });
-        P({ name: K.auto, type: 'trigger', default: true }, { name: 'Автообновление раз в сутки' });
-
-        P({ type: 'title' }, { name: 'Каналы' });
-        [['Очистить недавние', K.hist], ['Очистить избранное', K.fav]].forEach(function (b) {
-            P({ type: 'button' }, { name: b[0] }, {
-                onRender: label(function () { return b[0] + ' (' + arr(b[1]).length + ')'; }),
-                onChange: function () { Lampa.Storage.set(b[1], []); S.dirty = true; Lampa.Noty.show('Готово'); refreshSettings(); }
+        // главная страница настроек — разделы; каждый раздел открывается как отдельная страница, «назад» возвращает сюда
+        var sections = [
+            ['playlist', 'Плейлист', function (c) {
+                P(c, { name: K.url, type: 'input', values: '', default: '', placeholder: 'https://.../playlist.m3u8' }, { name: 'Загрузка по ссылке', description: 'M3U или M3U8' }, { onChange: reloadList });
+                P(c, { type: 'button' }, { name: 'Загрузка через QR-код', description: 'Ввести ссылки с телефона' }, { onChange: function () { qrFlow(function (got) { if (got) { applySettings(true); refreshSettings(); } }); } });
+                P(c, { name: K.recent, type: 'trigger', default: true }, { name: 'Недавнее', description: 'Запоминать просмотренные каналы и показывать раздел «Недавнее»' }, { onChange: dirty });
+                P(c, { name: K.recentAdult, type: 'trigger', default: true }, { name: 'Каналы 18+ в недавнем', description: 'Если выключено, каналы для взрослых не попадают в «Недавнее»' }, { onChange: dirty });
+                P(c, { name: K.adult, type: 'trigger', default: false }, { name: 'Скрыть категории для взрослых', description: 'Группы «18+», «Для взрослых», «Эротика» и т. п.' }, { onChange: dirty });
+            }],
+            ['epg', 'Телепрограмма', function (c) {
+                P(c, { name: K.epg, type: 'input', values: '', default: '', placeholder: 'пусто: из плейлиста' }, { name: 'Ссылка на EPG', description: '.xml или .xml.gz. Если пусто, берётся адрес из плейлиста' });
+                P(c, { type: 'button' }, { name: 'Обновить EPG сейчас' }, { onRender: label(function () { return 'Обновить EPG сейчас' + stamp(); }), onChange: updateEpg });
+                P(c, { name: K.auto, type: 'trigger', default: true }, { name: 'Автообновление EPG' });
+                P(c, { name: K.every, type: 'select', values: { '6': 'Каждые 6 часов', '12': 'Каждые 12 часов', '24': 'Раз в сутки', '72': 'Раз в 3 суток' }, default: '24' }, { name: 'Периодичность обновления' });
+            }],
+            ['archive', 'Архив', function (c) {
+                P(c, { name: K.arch, type: 'select', values: { 'auto': 'Из плейлиста', '1': '1 день', '3': '3 дня', '7': '7 дней', '14': '14 дней', '30': '30 дней' }, default: 'auto' }, { name: 'Срок архива', description: '«Из плейлиста» — по catchup-days каждого канала. Свой срок действует для всех каналов с архивом. Применяется после обновления EPG' });
+            }],
+            ['clear', 'Очистка', function (c) {
+                [['Очистить недавние', K.hist], ['Очистить избранное', K.fav]].forEach(function (b) {
+                    P(c, { type: 'button' }, { name: b[0] }, {
+                        onRender: label(function () { return b[0] + ' (' + arr(b[1]).length + ')'; }),
+                        onChange: function () { Lampa.Storage.set(b[1], []); applySettings(false); Lampa.Noty.show('Готово'); refreshSettings(); }
+                    });
+                });
+            }],
+            ['about', 'О плагине', function (c) {
+                P(c, { type: 'static' }, { name: 'Версия' }, { onRender: label(function () { return 'Версия: ' + VERSION; }) });
+                P(c, { type: 'static' }, { name: 'Автор' }, { onRender: label(function () { return 'Сделано ' + AUTHOR; }) });
+            }]
+        ];
+        // addComponent добавляет папку в общий список настроек Лампы: страницы разделов открываем только из FusionTV, поэтому их папки убираем
+        var hideFolders = function (e) {
+            if (e && e.body && e.body.find) e.body.find('.settings-folder').filter(function () { return /^iptv_lite_/.test($(this).data('component') || ''); }).remove();
+        };
+        if (Lampa.Settings && Lampa.Settings.listener) Lampa.Settings.listener.follow('open', hideFolders);
+        sections.forEach(function (sec) {
+            var comp = C0 + '_' + sec[0];
+            api.addComponent({ component: comp, name: sec[1], icon: ICON });
+            sec[2](comp);
+            P(C0, { type: 'button' }, { name: sec[1] }, {
+                onChange: function () { Lampa.Settings.create(comp, { onBack: function () { Lampa.Settings.create(C0); } }); }
             });
         });
-
-        P({ type: 'title' }, { name: 'О плагине' });
-        P({ type: 'static' }, { name: NAME }, { onRender: label(function () { return NAME + ' ' + VERSION + ' · каналов: ' + S.channels.length + ', EPG: ' + Object.keys(S.epg).length; }) });
     }
 
     function add() {
