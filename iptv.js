@@ -2987,6 +2987,1252 @@ window.IptvPlayer = (function () {
 
     return { open: open, close: close };
 })();
+// Ядро спорт-центра без привязки к Лампе: каталог видов спорта и лиг, разбор событий двух источников, загрузка с кэшем.
+// Работает и в браузере (window.SportCore), и в node (module.exports). Код на ES5: Лампа живёт на старых ТВ.
+//
+// Источники (оба без ключа и с открытым CORS):
+//  - ESPN (site.api.espn.com): большинство лиг мира, счёт и статус вживую, команды с логотипами;
+//  - TheSportsDB (бесплатный ключ): лиги СНГ, которых нет в ESPN. Выдаёт ближайшие и прошедшие 15 матчей лиги,
+//    лимит ~30 запросов в минуту, поэтому его запросы идут по одному и с паузой;
+//  - официальный бэкенд мобильного приложения КХЛ (khl.api.webcaster.pro): календарь, счёт и команды КХЛ на русском.
+(function (root) {
+    var ESPN = 'https://site.api.espn.com/apis/site/v2/sports/';
+    var TSDB = 'https://www.thesportsdb.com/api/v1/json/123/';
+    var ESPN2 = 'https://site.api.espn.com/apis/v2/sports/';
+    var KHL = 'https://khl.api.webcaster.pro/api/khl_mobile/';
+    var DAY = 86400;
+    // выбор КХЛ из TheSportsDB (прежний источник) переезжает на официальный; команды старого источника не подходят
+    var LEGACY = { 't:4920': 'k:khl' };
+
+    // l: [идентификатор в источнике, название, источник]; 'e' — ESPN (идентификатор «вид/слаг»), 't' — TheSportsDB (числовой id лиги), 'k' — официальный API КХЛ
+    var SPORTS = [
+        { id: 'soccer', name: 'Футбол', teams: true, leagues: [
+            ['soccer/rus.1', 'Россия · РПЛ', 'e'], ['5193', 'Россия · Кубок', 't', 'Russia_Cup'], ['4354', 'Украина · УПЛ', 't', 'Ukrainian_Premier_League'], ['4649', 'Казахстан · Премьер-лига', 't', 'Kazakhstan_Premier_League'],
+            ['4622', 'Беларусь · Высшая лига', 't', 'Belarus_Vyscha_Liga'], ['4638', 'Грузия · Эровнули', 't', 'Georgian_Erovnuli_Liga'], ['4619', 'Армения · Премьер-лига', 't', 'Armenian_Premier_League'],
+            ['4693', 'Азербайджан · Премьер-лига', 't', 'Azerbaijani_Premier_League'], ['4794', 'Узбекистан · Суперлига', 't', 'Uzbekistan_Super_League'],
+            ['soccer/eng.1', 'Англия · АПЛ', 'e'], ['soccer/eng.2', 'Англия · Чемпионшип', 'e'], ['soccer/eng.fa', 'Англия · Кубок FA', 'e'],
+            ['soccer/esp.1', 'Испания · Ла Лига', 'e'], ['soccer/esp.2', 'Испания · Сегунда', 'e'], ['soccer/esp.copa_del_rey', 'Испания · Кубок короля', 'e'],
+            ['soccer/ger.1', 'Германия · Бундеслига', 'e'], ['soccer/ger.2', 'Германия · 2. Бундеслига', 'e'],
+            ['soccer/ita.1', 'Италия · Серия A', 'e'], ['soccer/ita.2', 'Италия · Серия B', 'e'],
+            ['soccer/fra.1', 'Франция · Лига 1', 'e'], ['soccer/fra.2', 'Франция · Лига 2', 'e'],
+            ['soccer/ned.1', 'Нидерланды · Эредивизи', 'e'], ['soccer/por.1', 'Португалия · Примейра', 'e'], ['soccer/tur.1', 'Турция · Суперлига', 'e'],
+            ['soccer/sco.1', 'Шотландия · Премьершип', 'e'], ['soccer/bel.1', 'Бельгия · Про-лига', 'e'], ['soccer/gre.1', 'Греция · Суперлига', 'e'],
+            ['soccer/aut.1', 'Австрия · Бундеслига', 'e'], ['soccer/sui.1', 'Швейцария · Суперлига', 'e'], ['soccer/den.1', 'Дания · Суперлига', 'e'],
+            ['soccer/swe.1', 'Швеция · Аллсвенскан', 'e'], ['soccer/nor.1', 'Норвегия · Элитсерия', 'e'], ['soccer/cze.1', 'Чехия · Первая лига', 'e'],
+            ['soccer/uefa.champions', 'Лига чемпионов УЕФА', 'e'], ['soccer/uefa.europa', 'Лига Европы УЕФА', 'e'], ['soccer/uefa.europa.conf', 'Лига конференций УЕФА', 'e'],
+            ['soccer/uefa.nations', 'Лига наций УЕФА', 'e'], ['soccer/uefa.euro', 'Чемпионат Европы', 'e'], ['soccer/fifa.world', 'Чемпионат мира', 'e'],
+            ['soccer/usa.1', 'США · MLS', 'e'], ['soccer/bra.1', 'Бразилия · Серия A', 'e'], ['soccer/arg.1', 'Аргентина · Примера', 'e'],
+            ['soccer/mex.1', 'Мексика · Лига MX', 'e'], ['soccer/jpn.1', 'Япония · J-лига', 'e'], ['soccer/chn.1', 'Китай · Суперлига', 'e'],
+            ['soccer/conmebol.libertadores', 'Кубок Либертадорес', 'e']
+        ] },
+        { id: 'hockey', name: 'Хоккей', teams: true, leagues: [['khl', 'КХЛ', 'k'], ['hockey/nhl', 'НХЛ', 'e']] },
+        { id: 'basketball', name: 'Баскетбол', teams: true, leagues: [['basketball/nba', 'НБА', 'e'], ['basketball/wnba', 'WNBA', 'e']] },
+        { id: 'football', name: 'Американский футбол', teams: true, leagues: [['football/nfl', 'НФЛ', 'e']] },
+        { id: 'baseball', name: 'Бейсбол', teams: true, leagues: [['baseball/mlb', 'MLB', 'e']] },
+        { id: 'tennis', name: 'Теннис', teams: false, leagues: [['tennis/atp', 'ATP', 'e'], ['tennis/wta', 'WTA', 'e']] },
+        { id: 'mma', name: 'MMA', teams: false, leagues: [['mma/ufc', 'UFC', 'e']] },
+        { id: 'racing', name: 'Автоспорт', teams: true, leagues: [['racing/f1', 'Формула 1', 'e']] },
+        { id: 'golf', name: 'Гольф', teams: false, leagues: [['golf/pga', 'PGA Tour', 'e']] }
+    ];
+
+    var BY_LEAGUE = {};
+    SPORTS.forEach(function (s) {
+        s.leagues = s.leagues.map(function (l) {
+            // идентификатор лиги в приложении: «источник:идентификатор в источнике»
+            var o = { id: l[2] + ':' + l[0], ref: l[0], name: l[1], src: l[2], q: l[3] || '', sport: s.id, sportName: s.name, teams: s.teams };
+            BY_LEAGUE[o.id] = o;
+            return o;
+        });
+    });
+
+    function sportInfo(id) { for (var i = 0; i < SPORTS.length; i++) if (SPORTS[i].id === id) return SPORTS[i]; return null; }
+    function leagueInfo(id) { return BY_LEAGUE[id] || null; }
+
+    // сохранённые настройки приводим к допустимому виду: чужие/устаревшие лиги и команды отбрасываем
+    function normalizeCfg(c) {
+        c = c && typeof c === 'object' ? c : {};
+        c = { sports: c.sports, leagues: (Array.isArray(c.leagues) ? c.leagues : []).map(function (id) { return LEGACY[id] || id; }), teams: (Array.isArray(c.teams) ? c.teams : []).filter(function (t) { return !(t && LEGACY[t.lg]); }) };
+        var sports = (Array.isArray(c.sports) ? c.sports : []).filter(function (id, i, a) { return sportInfo(id) && a.indexOf(id) === i; });
+        var leagues = (Array.isArray(c.leagues) ? c.leagues : []).filter(function (id, i, a) { return BY_LEAGUE[id] && a.indexOf(id) === i && sports.indexOf(BY_LEAGUE[id].sport) >= 0; });
+        var seen = {};
+        var teams = (Array.isArray(c.teams) ? c.teams : []).filter(function (t) {
+            if (!t || !BY_LEAGUE[t.lg] || !t.id || leagues.indexOf(t.lg) < 0) return false;
+            var k = t.lg + '|' + t.id;
+            return seen[k] ? false : (seen[k] = true);
+        }).map(function (t) { return { lg: t.lg, id: String(t.id), name: String(t.name || ''), logo: String(t.logo || '') }; });
+        return { sports: sports, leagues: leagues, teams: teams };
+    }
+
+    // ---------- время ----------
+    function two(n) { return (n < 10 ? '0' : '') + n; }
+    // «2026-12-06T14:00Z» и «2026-12-07T11:00:00» (TheSportsDB, UTC без Z) → секунды; Date.parse на старых ТВ с неполным ISO ненадёжен
+    function isoSec(s) {
+        var m = /^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d):(\d\d)(?::(\d\d))?)?/.exec(String(s || ''));
+        if (!m) return 0;
+        return Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) / 1000);
+    }
+    function dayStart(t) { var d = new Date(t * 1000); return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 1000); }
+    function ymd(t) { var d = new Date(t * 1000); return d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()); }
+
+    // ---------- разбор событий ----------
+    function safeImg(u) { u = String(u || ''); return /^https:\/\/[^\s"'<>]+$/i.test(u) ? u : ''; }
+    function scoreOf(v) { return v === undefined || v === null || v === '' ? '' : String(v); }
+
+    function isTbd(t) { return /^(TBD|TBA)$/i.test(String(t.displayName || t.name || t.abbreviation || '')) || Number(t.id) < 0; }
+
+    function espnLabel(state, type) {
+        var n = type.name || '', sd = type.shortDetail || type.detail || '';
+        if (/POSTPONED/.test(n)) return 'Перенесён';
+        if (/CANCEL/.test(n)) return 'Отменён';
+        if (/DELAY|SUSPEND/.test(n)) return 'Задержка';
+        if (state === 'in') return 'LIVE' + (sd ? ' · ' + sd : '');
+        if (state === 'post') return !sd || /^(FT|Final)$/i.test(sd) ? 'Завершён' : 'Завершён · ' + sd;
+        return '';
+    }
+
+    // событие ESPN → общий вид. Командные игры: home/away; турниры, гонки и бои без двух сторон: tour = true, показываем название
+    function parseEspn(e, lg, nowSec) {
+        if (!e || !e.id) return null;
+        var start = isoSec(e.date);
+        if (!start) return null;
+        var comp = (e.competitions && e.competitions[0]) || {};
+        var type = ((e.status || comp.status || {}).type) || {};
+        var cs = comp.competitors || [], home = null, away = null;
+        cs.forEach(function (c) {
+            if (!c || !c.team) return;
+            // ещё не определённая сторона плей-офф и кубков приходит заглушкой «TBD» с отрицательным id
+            var tbd = isTbd(c.team);
+            var side = tbd ? { id: '', name: 'Определится', logo: '', score: '' } : { id: String(c.team.id || ''), name: c.team.displayName || c.team.name || '', logo: safeImg(c.team.logo), score: scoreOf(c.score) };
+            side.tbd = tbd;
+            if (c.homeAway === 'away') away = away || side; else if (c.homeAway === 'home') home = home || side;
+        });
+        var end = isoSec(e.endDate);
+        var state = type.state === 'pre' || type.state === 'in' || type.state === 'post' ? type.state : (end && nowSec >= start && nowSec <= end ? 'in' : nowSec > (end || start + 3 * 3600) ? 'post' : 'pre');
+        var tv = [];
+        (comp.broadcasts || []).forEach(function (b) { (b.names || []).forEach(function (n) { if (n && tv.indexOf(n) < 0) tv.push(n); }); });
+        // обе стороны неизвестны (финал кубка до решающих игр): показываем как событие с названием, а не двумя «TBD»
+        var note = ((comp.notes || [])[0] || {}).headline || '', both = !!(home && away && home.tbd && away.tbd);
+        return {
+            id: lg.id + '#' + e.id, lg: lg.id, name: both ? (note || 'Матч') + ' · участники определятся' : (e.name || e.shortName || ''), start: start, end: end,
+            state: state, status: espnLabel(state, type), home: both ? null : home, away: both ? null : away, tour: both || !(home && away),
+            venue: (comp.venue && comp.venue.fullName) || '', tv: tv
+        };
+    }
+
+    // событие TheSportsDB → общий вид
+    function parseTsdb(e, lg, nowSec) {
+        if (!e || !e.idEvent) return null;
+        var start = isoSec(e.strTimestamp) || isoSec((e.dateEvent || '') + 'T' + (e.strTime || '00:00:00'));
+        if (!start) return null;
+        var hs = scoreOf(e.intHomeScore), as = scoreOf(e.intAwayScore), st = String(e.strStatus || '');
+        var postponed = /postp/i.test(String(e.strPostponed || '')) || /postp/i.test(st);
+        var finished = /^(FT|AET|PEN|AOT|Match Finished|Finished|Final)/i.test(st) || (hs !== '' && as !== '' && nowSec > start + 4 * 3600);
+        var live = !finished && !postponed && nowSec >= start && nowSec <= start + 4 * 3600 && (hs !== '' || /^(1H|2H|HT|LIVE|P\d|OT|ET)/i.test(st));
+        var state = finished ? 'post' : live ? 'in' : 'pre';
+        var label = postponed ? 'Перенесён' : state === 'in' ? 'LIVE' : state === 'post' ? 'Завершён' : '';
+        var hn = e.strHomeTeam || '', an = e.strAwayTeam || '';
+        if (!hn || !an) return null;
+        return {
+            id: lg.id + '#' + e.idEvent, lg: lg.id, name: e.strEvent || (hn + ' vs ' + an), start: start, end: 0,
+            state: state, status: label, tour: false,
+            home: { id: String(e.idHomeTeam || ''), name: hn, logo: safeImg(e.strHomeTeamBadge), score: hs },
+            away: { id: String(e.idAwayTeam || ''), name: an, logo: safeImg(e.strAwayTeamBadge), score: as },
+            venue: e.strVenue || '', tv: []
+        };
+    }
+
+    // событие КХЛ → общий вид. type_id 18 — игра, 24 — трансляция той же игры: id берём по матчу, дубли потом уберёт общий фильтр
+    function parseKhl(x, lg, nowSec) {
+        var e = x && x.event;
+        if (!e || !e.team_a || !e.team_b || !e.start_at) return null;
+        var start = Math.floor(+e.start_at / 1000);
+        if (!start) return null;
+        var key = String(e.game_state_key || ''), sc = /^([0-9]+):([0-9]+)$/.exec(String(e.score || ''));
+        var finished = /finish|end|final/i.test(key) || +e.period === -1;
+        var postponed = /postpon|cancel|move/i.test(key);
+        var pre = /not_yet|schedul|announc|wait/i.test(key);
+        var state = finished ? 'post' : postponed || pre ? 'pre' : nowSec >= start ? 'in' : 'pre';
+        var label = postponed ? (/cancel/i.test(key) ? 'Отменён' : 'Перенесён') : state === 'post' ? 'Завершён' + (e.scores && e.scores.bullitt ? ' · по буллитам' : e.scores && e.scores.overtime ? ' · в овертайме' : '') : state === 'in' ? 'LIVE' + (+e.period > 0 ? ' · ' + e.period + ' пер.' : '') : '';
+        function side(t, n) { return { id: String(t.id || ''), name: t.name || '', logo: safeImg(t.image), score: sc && state !== 'pre' ? sc[n] : '' }; }
+        return {
+            id: lg.id + '#' + (e.match_id || e.khl_id || e.id), lg: lg.id, name: e.name || (e.team_a.name + ' - ' + e.team_b.name), start: start, end: 0,
+            state: state, status: label, tour: false, home: side(e.team_a, 1), away: side(e.team_b, 2), venue: e.location || '', tv: [], prio: +e.type_id === 18 ? 1 : 0
+        };
+    }
+
+    // ---------- загрузка ----------
+    // deps: { get(url) → Promise<json>, now() → секунды, wait(ms) → Promise }
+    var cache = {};
+    function cached(key, ttl, force, nowSec, fn) {
+        var c = cache[key];
+        if (!force && c && nowSec - c.t < ttl) return Promise.resolve(c.v);
+        return fn().then(function (v) { cache[key] = { t: nowSec, v: v }; return v; });
+    }
+    function clearCache() { cache = {}; }
+
+    // очередь с ограничением параллельности; сбой одной задачи не останавливает остальные
+    function pool(tasks, n, gap, wait) {
+        var res = new Array(tasks.length), i = 0, active = 0;
+        return new Promise(function (done) {
+            if (!tasks.length) return done(res);
+            function next() {
+                while (active < n && i < tasks.length) {
+                    (function (k) {
+                        active++;
+                        tasks[k]().then(function (v) { res[k] = { ok: true, v: v }; }, function (e) { res[k] = { ok: false, e: e }; })
+                            .then(function () { return gap ? wait(gap) : null; })
+                            .then(function () { active--; if (i >= tasks.length && !active) done(res); else next(); });
+                    })(i++);
+                }
+            }
+            next();
+        });
+    }
+
+    function espnDay(deps, lg, t, force, nowSec) {
+        var day = ymd(t), today = dayStart(nowSec), ttl = t < today ? 1800 : 90;
+        return cached('e|' + lg.ref + '|' + day, ttl, force, nowSec, function () {
+            return deps.get(ESPN + lg.ref + '/scoreboard?dates=' + day).then(function (j) {
+                return (j && j.events || []).map(function (e) { return parseEspn(e, lg, nowSec); }).filter(Boolean);
+            });
+        });
+    }
+    function khlEvents(deps, lg, from, to, force, nowSec) {
+        return cached('k|' + lg.ref + '|' + from, 90, force, nowSec, function () {
+            var out = [];
+            function page(n) {
+                var u = KHL + 'events_v2.json?locale=ru&order_direction=asc&page=' + n + '&q%5Bstart_at_gt_time_from_unixtime%5D=' + from + '&q%5Bstart_at_lt_time_from_unixtime%5D=' + to;
+                return deps.get(u).then(function (j) {
+                    var a = Array.isArray(j) ? j : [];
+                    a.forEach(function (x) { var ev = parseKhl(x, lg, nowSec); if (ev) out.push(ev); });
+                    // страница — 16 игр; короткая значит последняя
+                    return a.length >= 16 && n < 12 ? page(n + 1) : out;
+                });
+            }
+            return page(1);
+        });
+    }
+    function tsdbList(deps, lg, kind, force, nowSec) {
+        return cached('t|' + lg.ref + '|' + kind, 600, force, nowSec, function () {
+            return deps.get(TSDB + (kind === 'next' ? 'eventsnextleague.php?id=' : 'eventspastleague.php?id=') + lg.ref).then(function (j) {
+                return (j && j.events || []).map(function (e) { return parseTsdb(e, lg, nowSec); }).filter(Boolean);
+            });
+        });
+    }
+
+    // События выбранных лиг в окне [сегодня − back, сегодня + fwd] дней. Возвращает { events, failed, total }:
+    // failed — сколько запросов не удалось (часть данных может быть неполной), total — сколько всего
+    function loadLeagues(deps, ids, opts) {
+        opts = opts || {};
+        var nowSec = deps.now(), back = opts.back === undefined ? 1 : opts.back, fwd = opts.fwd === undefined ? 6 : opts.fwd;
+        var from = dayStart(nowSec) - back * DAY, to = dayStart(nowSec) + (fwd + 1) * DAY;
+        // КХЛ и TheSportsDB отдают календарь списком, а не по дням, поэтому смотрим дальше: в перерывах сезона ближайшие игры бывают через 2-3 недели
+        var far = dayStart(nowSec) + (opts.farDays || 21) * DAY;
+        var espnTasks = [], tsdbTasks = [];
+        ids.forEach(function (id) {
+            var lg = BY_LEAGUE[id];
+            if (!lg) return;
+            if (lg.src === 'k') {
+                espnTasks.push(function () { return khlEvents(deps, lg, from, far, opts.force, nowSec); });
+            } else if (lg.src === 'e') {
+                for (var d = -back; d <= fwd; d++) (function (off) { espnTasks.push(function () { return espnDay(deps, lg, nowSec + off * DAY, opts.force, nowSec); }); })(d);
+            } else {
+                tsdbTasks.push(function () { return tsdbList(deps, lg, 'past', opts.force, nowSec); });
+                tsdbTasks.push(function () { return tsdbList(deps, lg, 'next', opts.force, nowSec); });
+            }
+        });
+        var gap = opts.tsdbGap === undefined ? 2200 : opts.tsdbGap;
+        return Promise.all([pool(espnTasks, 6, 0, deps.wait), pool(tsdbTasks, 1, gap, deps.wait)]).then(function (r) {
+            var all = r[0].concat(r[1]), seen = {}, events = [], failed = 0;
+            all.forEach(function (x) {
+                if (!x.ok) return failed++;
+                x.v.slice().sort(function (a, b) { return (b.prio || 0) - (a.prio || 0); }).forEach(function (ev) {
+                    // событие одного дня запрашивается из соседних суток ESPN и TheSportsDB: id убирает дубли
+                    // турнир, начавшийся раньше окна, но ещё идущий, остаётся в ленте
+                    var lgSrc = BY_LEAGUE[ev.lg] && BY_LEAGUE[ev.lg].src;
+                    if (seen[ev.id] || (ev.end || ev.start) < from || ev.start >= (lgSrc === 'e' ? to : far)) return;
+                    seen[ev.id] = true; events.push(ev);
+                });
+            });
+            events.sort(function (a, b) { return a.start - b.start || (a.name < b.name ? -1 : 1); });
+            return { events: events, failed: failed, total: all.length };
+        });
+    }
+
+    // команды лиги для выбора любимой
+    function loadTeams(deps, lgId) {
+        var lg = BY_LEAGUE[lgId], nowSec = deps.now();
+        if (!lg || !lg.teams) return Promise.resolve([]);
+        return cached('teams|' + lgId, 6 * 3600, false, nowSec, function () {
+            if (lg.src === 'e' && lg.sport === 'racing') return f1Favorites(deps, lg);
+            if (lg.src === 'k') {
+                return deps.get(KHL + 'teams_v2.json?locale=ru').then(function (j) {
+                    return (Array.isArray(j) ? j : []).map(function (x) { var t = (x && x.team) || {}; return { id: String(t.id || ''), name: t.name || '', logo: safeImg(t.image) }; });
+                });
+            }
+            if (lg.src === 'e') return espnTeams(deps, lg);
+            // lookup_all_teams на бесплатном ключе игнорирует id и всегда отдаёт одну и ту же английскую лигу, поэтому ищем по названию лиги.
+            // Поиск выдаёт лишь 10 команд, остальные добираем из ближайших и прошедших матчей лиги
+            var seen = {}, out = [];
+            function put(id, name, logo) { id = String(id || ''); if (id && name && !seen[id]) { seen[id] = true; out.push({ id: id, name: name, logo: safeImg(logo) }); } }
+            function fromEvents(kind) {
+                return deps.get(TSDB + (kind === 'next' ? 'eventsnextleague.php?id=' : 'eventspastleague.php?id=') + lg.ref).then(function (j) {
+                    ((j && j.events) || []).forEach(function (e) { put(e.idHomeTeam, e.strHomeTeam, e.strHomeTeamBadge); put(e.idAwayTeam, e.strAwayTeam, e.strAwayTeamBadge); });
+                });
+            }
+            function search() {
+                if (!lg.q) return Promise.resolve();
+                return deps.get(TSDB + 'search_all_teams.php?l=' + lg.q).then(function (j) {
+                    ((j && j.teams) || []).forEach(function (t) { if (String(t.strLeague || '').split(' ').join('_') === lg.q) put(t.idTeam, t.strTeam, t.strBadge || t.strTeamBadge); });
+                });
+            }
+            var pause = function () { return deps.wait ? deps.wait(2200) : Promise.resolve(); };
+            var fails = 0, soft = function () { fails++; };
+            return search().catch(soft).then(pause).then(function () { return fromEvents('next'); }).catch(soft).then(pause)
+                .then(function () { return fromEvents('past'); }).catch(soft).then(function () { if (fails === 3) throw new Error('Команды недоступны'); return out; });
+        }).then(function (list) {
+            return list.filter(function (t) { return t.id && t.name; }).sort(function (a, b) { var ga = a.group || '', gb = b.group || ''; return ga < gb ? -1 : ga > gb ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0; });
+        });
+    }
+
+    // ---------- турнирные таблицы ----------
+    // Таблица — { cols: [заголовки], groups: [{ name, rows: [{ pos, id, name, logo, v: [значения по cols] }] }] }.
+    // id строки совпадает с id команды (или пилота) в событиях и в списке любимых.
+    function statMap(e) { var m = {}; ((e && e.stats) || []).forEach(function (x) { m[x.name] = x; }); return m; }
+    function sv(m, k) { var x = m[k]; return x === undefined || x === null ? '' : (x.displayValue !== undefined && x.displayValue !== null ? String(x.displayValue) : String(x.value === undefined ? '' : x.value)); }
+    function nv(m, k) { var x = m[k], n = x && x.value !== undefined && x.value !== '' ? Number(x.value) : NaN; return n; }
+    var ESPN_TABLE = {
+        soccer: { cols: ['И', 'В', 'Н', 'П', 'Мячи', 'О'], row: function (m) { return [sv(m, 'gamesPlayed'), sv(m, 'wins'), sv(m, 'ties'), sv(m, 'losses'), sv(m, 'pointsFor') + ':' + sv(m, 'pointsAgainst'), sv(m, 'points')]; } },
+        hockey: { cols: ['И', 'В', 'П', 'ПО', 'О'], row: function (m) { return [sv(m, 'gamesPlayed'), sv(m, 'wins'), sv(m, 'losses'), sv(m, 'otLosses'), sv(m, 'points')]; } },
+        basketball: { cols: ['В', 'П', '%', 'Серия'], row: function (m) { return [sv(m, 'wins'), sv(m, 'losses'), sv(m, 'winPercent'), sv(m, 'streak')]; } },
+        football: { cols: ['В', 'П', 'Н', '%'], row: function (m) { return [sv(m, 'wins'), sv(m, 'losses'), sv(m, 'ties'), sv(m, 'winPercent')]; } },
+        baseball: { cols: ['В', 'П', '%', 'Отст.'], row: function (m) { return [sv(m, 'wins'), sv(m, 'losses'), sv(m, 'winPercent'), sv(m, 'gamesBehind')]; } },
+        racing: { cols: ['Очки'], row: function (m) { return [sv(m, 'championshipPts') || sv(m, 'points')]; } }
+    };
+    function logoOf(t) { return safeImg((t.logos && t.logos[0] && t.logos[0].href) || t.logo || (t.flag && t.flag.href)); }
+
+    // место: официальное (rank / playoffSeed), иначе порядок после сортировки по очкам или проценту побед
+    function rankRows(rows) {
+        var ranked = rows.some(function (r) { return isFinite(r.rank); });
+        rows.sort(function (a, b) {
+            if (ranked) return (isFinite(a.rank) ? a.rank : 1e9) - (isFinite(b.rank) ? b.rank : 1e9);
+            return (isFinite(b.score) ? b.score : -1e9) - (isFinite(a.score) ? a.score : -1e9);
+        });
+        return rows.map(function (r, i) { return { pos: isFinite(r.rank) ? r.rank : i + 1, id: r.id, name: r.name, logo: r.logo, v: r.v }; });
+    }
+
+    function parseEspnTable(j, sport) {
+        var spec = ESPN_TABLE[sport];
+        if (!spec) return null;
+        var groups = [];
+        (function walk(node) {
+            var entries = node && node.standings && node.standings.entries;
+            if (entries && entries.length) {
+                var rows = entries.map(function (e) {
+                    var who = e.team || e.athlete || {}, m = statMap(e);
+                    var rk = nv(m, 'rank'); if (!isFinite(rk)) rk = nv(m, 'playoffSeed');
+                    var sc = nv(m, 'points'); if (!isFinite(sc)) sc = nv(m, 'championshipPts'); if (!isFinite(sc)) sc = nv(m, 'winPercent');
+                    return { id: String(who.id || ''), name: who.displayName || who.name || '', logo: logoOf(who), rank: rk, score: sc, v: spec.row(m) };
+                }).filter(function (r) { return r.id && r.name; });
+                if (rows.length) groups.push({ name: node.name || '', rows: rankRows(rows) });
+            }
+            (node && node.children || []).forEach(walk);
+        })(j);
+        if (!groups.length) return null;
+        // у одной группы с названием лиги заголовок повторял бы название вкладки
+        if (groups.length === 1) groups[0].name = '';
+        // F1: два зачёта подряд — «Личный зачёт» и «Кубок конструкторов»
+        if (sport === 'racing') groups.forEach(function (g) { g.name = /constructor/i.test(g.name) ? 'Кубок конструкторов' : /driver/i.test(g.name) ? 'Личный зачёт' : g.name; });
+        return { cols: spec.cols, groups: groups };
+    }
+
+    var TSDB_COLS = ['И', 'В', 'Н', 'П', 'Мячи', 'О'];
+    function parseTsdbTable(j) {
+        var rows = ((j && j.table) || []).map(function (r) {
+            return { id: String(r.idTeam || ''), name: r.strTeam || '', logo: safeImg(r.strBadge), rank: Number(r.intRank), score: Number(r.intPoints), v: [String(r.intPlayed || ''), String(r.intWin || ''), String(r.intDraw || ''), String(r.intLoss || ''), (r.intGoalsFor || '0') + ':' + (r.intGoalsAgainst || '0'), String(r.intPoints || '')] };
+        }).filter(function (r) { return r.id && r.name; });
+        return rows.length ? { cols: TSDB_COLS, groups: [{ name: '', rows: rankRows(rows) }] } : null;
+    }
+
+    // КХЛ: последний сезон, регулярный чемпионат, по конференциям; сортировка по очкам, затем по проценту очков
+    function parseKhlTable(j) {
+        var seasons = (Array.isArray(j) ? j : []).filter(function (x) { return x && x.stages; });
+        seasons.sort(function (a, b) { return parseInt(String(b.season), 10) - parseInt(String(a.season), 10); });
+        var st = seasons[0] && seasons[0].stages.filter(function (x) { return x.type === 'regular'; })[0];
+        var list = st && st.regular || [];
+        if (!list.length) return null;
+        var by = {}, order = [];
+        list.forEach(function (t) {
+            var k = t.conference || '';
+            if (!by[k]) { by[k] = []; order.push(k); }
+            var n = function (v) { return Number(v) || 0; };
+            by[k].push({ id: String(t.id || ''), name: t.name || '', logo: safeImg(t.image), score: n(t.pts) + n(t.pts_pct) / 1000,
+                v: [String(t.gp || ''), String(n(t.w) + n(t.otw) + n(t.sow)), String(n(t.otl) + n(t.sol)), String(t.l || ''), (t.gf || '0') + ':' + (t.ga || '0'), String(t.pts || '')] });
+        });
+        var groups = order.map(function (k) { return { name: k, rows: rankRows(by[k].filter(function (r) { return r.id && r.name; })) }; });
+        if (groups.length === 1) groups[0].name = '';
+        return { cols: ['И', 'В', 'ПО', 'П', 'Ш', 'О'], groups: groups };
+    }
+
+    function hasTable(lgId) {
+        var lg = BY_LEAGUE[lgId];
+        return !!lg && (lg.src !== 'e' || !!ESPN_TABLE[lg.sport]);
+    }
+
+    // TheSportsDB знает сезон строкой: «2026-2027» у сезонов через новый год и «2026» у календарных лиг; перебираем варианты
+    function tsdbTable(deps, lg, nowSec) {
+        var d = new Date(nowSec * 1000), y = d.getFullYear(), split = d.getMonth() >= 5 ? y + '-' + (y + 1) : (y - 1) + '-' + y;
+        var cands = [split, String(y), String(y - 1)], i = 0;
+        function next() {
+            if (i >= cands.length) return Promise.resolve(null);
+            var season = cands[i++];
+            return deps.get(TSDB + 'lookuptable.php?l=' + lg.ref + '&s=' + season).then(function (j) {
+                var t = parseTsdbTable(j);
+                if (t) return t;
+                return (deps.wait ? deps.wait(2200) : Promise.resolve()).then(next);
+            });
+        }
+        return next();
+    }
+
+    // Таблица лиги или null, если у лиги таблицы нет
+    function loadTable(deps, lgId, force) {
+        var lg = BY_LEAGUE[lgId], nowSec = deps.now();
+        if (!lg || !hasTable(lgId)) return Promise.resolve(null);
+        return cached('table|' + lgId, 900, force, nowSec, function () {
+            if (lg.src === 'k') return deps.get(KHL + 'tables_v2.json?locale=ru').then(parseKhlTable);
+            if (lg.src === 't') return tsdbTable(deps, lg, nowSec);
+            return deps.get(ESPN2 + lg.ref + '/standings').then(function (j) { return parseEspnTable(j, lg.sport); });
+        });
+    }
+
+    // строки любимых команд лиги в таблице: [{ pos, name, group, v }]
+    function favInTable(table, teams, lgId) {
+        var out = [];
+        if (!table) return out;
+        table.groups.forEach(function (g) {
+            g.rows.forEach(function (r) {
+                for (var i = 0; i < teams.length; i++) if (teams[i].lg === lgId && teams[i].id === r.id) { out.push({ pos: r.pos, id: r.id, name: r.name, logo: r.logo, group: g.name, v: r.v }); break; }
+            });
+        });
+        return out;
+    }
+
+    // Участники таблицы: [{ id, name, logo, group }]. Эндпоинт «teams» у ESPN не отдаёт CORS и из браузера не читается,
+    // а таблица (apis/v2/.../standings) читается; в ней есть и команды, и пилоты F1
+    function standingsEntities(j) {
+        var out = [];
+        (function walk(node) {
+            var entries = node && node.standings && node.standings.entries;
+            (entries || []).forEach(function (e) {
+                var who = e.team || e.athlete || {}, id = String(who.id || ''), name = who.displayName || who.name || '';
+                if (id && name) out.push({ id: id, name: name, logo: logoOf(who), node: node.name || '' });
+            });
+            ((node && node.children) || []).forEach(walk);
+        })(j);
+        return out;
+    }
+
+    function espnTeams(deps, lg) {
+        function fromStandings() {
+            return deps.get(ESPN2 + lg.ref + '/standings').then(function (j) { return standingsEntities(j).map(function (t) { return { id: t.id, name: t.name, logo: t.logo }; }); }).catch(function () { return []; });
+        }
+        function fromTeams() {
+            return deps.get(ESPN + lg.ref + '/teams?limit=200').then(function (j) {
+                var l = j && j.sports && j.sports[0] && j.sports[0].leagues && j.sports[0].leagues[0];
+                return ((l && l.teams) || []).map(function (x) { var t = x.team || {}; return { id: String(t.id || ''), name: t.displayName || t.name || '', logo: logoOf(t) }; });
+            }).catch(function () { return []; });
+        }
+        // у кубков без таблицы остаются команды из ближайших матчей
+        function fromEvents() {
+            return loadLeagues(deps, [lg.id], { back: 7, fwd: 14 }).then(function (r) {
+                var out = [], seen = {};
+                r.events.forEach(function (e) { [e.home, e.away].forEach(function (t) { if (t && t.id && !seen[t.id]) { seen[t.id] = 1; out.push({ id: t.id, name: t.name, logo: t.logo }); } }); });
+                return out;
+            }).catch(function () { return []; });
+        }
+        return fromStandings().then(function (l) { return l.length ? l : fromTeams(); }).then(function (l) { return l.length ? l : fromEvents(); }).then(function (l) { if (!l.length) throw new Error('Список недоступен'); return l; });
+    }
+
+    // F1: любимые — команды (конструкторы) и пилоты, у каждой записи group для заголовка в списке
+    function f1Favorites(deps, lg) {
+        return deps.get(ESPN2 + lg.ref + '/standings').then(function (j) {
+            var out = standingsEntities(j).map(function (t) { return { id: t.id, name: t.name, logo: t.logo, group: /driver/i.test(t.node) ? 'Пилоты' : 'Команды' }; });
+            if (!out.length) throw new Error('Список недоступен');
+            return out;
+        });
+    }
+
+    // ---------- где смотреть: матч → передача в телепрограмме плейлиста пользователя ----------
+    // Названия команд в источниках английские, а в телепрограмме русские («Everton» и «Эвертон», «Liverpool» и «Ливерпуль»).
+    // Сравниваем «скелеты» слов: русские и латинские буквы приводятся к общему звучанию, гласные выбрасываются, повторы схлопываются;
+    // небольшие расхождения (Southampton и «Саутгемптон») прощаются расстоянием Левенштейна.
+    var CYR = { 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'ж': 'J', 'з': 's', 'к': 'k', 'л': 'l', 'м': 'm', 'н': 'n', 'п': 'p', 'р': 'r', 'с': 's', 'т': 't', 'ф': 'f', 'х': 'h', 'ц': 's', 'ч': 'X', 'ш': 'W', 'щ': 'W' };
+    var LAT = 'bdfghklmnprstv';
+    // диакритика: «München», «Atlético», «Saint-Étienne»
+    var FOLD = { 'á': 'a', 'à': 'a', 'â': 'a', 'ä': 'a', 'ã': 'a', 'å': 'a', 'æ': 'ae', 'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e', 'í': 'i', 'ì': 'i', 'î': 'i', 'ï': 'i', 'ó': 'o', 'ò': 'o', 'ô': 'o', 'ö': 'o', 'õ': 'o', 'ø': 'o', 'ú': 'u', 'ù': 'u', 'û': 'u', 'ü': 'u', 'ý': 'y', 'ÿ': 'y', 'ñ': 'n', 'ç': 'c', 'ß': 'ss', 'ł': 'l', 'š': 's', 'ž': 'z', 'č': 'c', 'ć': 'c', 'đ': 'd', 'ő': 'o', 'ű': 'u', 'ğ': 'g', 'ş': 's', 'ı': 'i' };
+    function fold(t) { return String(t || '').toLowerCase().replace(/[^ -~а-яё]/g, function (c) { return FOLD[c] !== undefined ? FOLD[c] : ' '; }); }
+    function skel(word) {
+        var w = fold(word).split('ё').join('е');
+        // w в начале слова — «в» (Wolverhampton), внутри — гласная (Newcastle, Swansea); gh перед t и на конце немое (Brighton)
+        w = w.replace(/^w/, 'v').replace(/gh(?=t)|gh$/g, '').replace(/kh/g, 'h').replace(/cht/g, 'ht').replace(/gn/g, 'n').replace(/gl(?=i)/g, 'l').replace(/cc(?=[ei])/g, 'X').replace(/sch/g, 'W').replace(/sh/g, 'W').replace(/ch/g, 'X').replace(/zh/g, 'J').replace(/ts/g, 's').replace(/tz/g, 's').replace(/ph/g, 'f').replace(/th/g, 't').replace(/ck/g, 'k').replace(/c(?=[eiy])/g, 's').replace(/c/g, 'k').replace(/q/g, 'k').replace(/w/g, '').replace(/x/g, 'ks');
+        var out = '', last = '', i, c, m;
+        for (i = 0; i < w.length; i++) {
+            c = w.charAt(i);
+            m = CYR[c] || (c === 'z' ? 's' : (LAT.indexOf(c) >= 0 || c === 'W' || c === 'X' || c === 'J' ? c : ''));
+            if (m) { if (m !== last) out += m; last = m; }
+        }
+        return out;
+    }
+    // ключ слова: скелет, а для слишком коротких скелетов («Lille» → «l») само слово — иначе «Ле-Ман» совпало бы с «Lille»
+    function wkey(p) { var k = skel(p); return k.length < 2 ? (k ? '=' + fold(p) : '') : k; }
+    function words(text) { return fold(text).split(/[^a-zа-яё0-9]+/).filter(Boolean); }
+    function dist(a, b, max) {
+        if (Math.abs(a.length - b.length) > max) return max + 1;
+        var prev = [], cur, i, j;
+        for (j = 0; j <= b.length; j++) prev[j] = j;
+        for (i = 1; i <= a.length; i++) {
+            cur = [i];
+            for (j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1));
+            prev = cur;
+        }
+        return prev[b.length];
+    }
+    // слово есть в тексте: точно или с поправкой (одна буква у слов от 5 знаков, две — от 8; первая буква совпадает)
+    function has(ts, k) {
+        if (ts.set[k]) return true;
+        var nv = k.replace(/v/g, '');
+        if (nv.length >= 3 && ts.set2[nv]) return true;   // «Ипсвич» и Ipswich: латинская w пропадает, русская «в» нет
+        var max = k.length >= 9 ? 2 : k.length >= 6 ? 1 : 0, i, t;
+        if (!max) return false;
+        for (i = 0; i < ts.arr.length; i++) { t = ts.arr[i]; if (t.length >= 4 && t.charAt(0) === k.charAt(0) && dist(t, k, max) <= max) return true; }
+        return false;
+    }
+    // служебные приставки клубов, которых нет в телепрограмме
+    var GENERIC = { fc: 1, cf: 1, ac: 1, as: 1, sc: 1, fk: 1, bk: 1, hc: 1, afc: 1, sv: 1, vfl: 1, vfb: 1, fsv: 1, cd: 1, ud: 1, sd: 1, rc: 1, ca: 1, ss: 1, kv: 1, hk: 1, club: 1, stade: 1, de: 1, the: 1, of: 1, 'фк': 1, 'хк': 1 };
+    // слова, которые в телепрограмме обычно опускают: «Лестер», а не «Leicester City»
+    var OPTIONAL = { city: 1, united: 1, utd: 1, town: 1, rovers: 1, wanderers: 1, albion: 1, hotspur: 1, county: 1 };
+    // города с несколькими клубами: там отличает именно второе слово, поэтому требуем название целиком
+    var MULTI = { makhachkala: 1, manchester: 1, madrid: 1, sheffield: 1, nottingham: 1, milan: 1, london: 1, bristol: 1 };
+    // сокращения и названия, которые транслитерация не покрывает; в телепрограмме должны быть все слова варианта
+    var ALIAS = [['bayern', 'бавария'], ['paris saint', 'псж'], ['paris saint', 'пари сен жермен'], ['cska', 'цска'], ['atletico madrid', 'атлетико'], ['real madrid', 'реал'],
+        ['manchester united', 'ман юнайтед'], ['manchester united', 'ман юнайтед'], ['manchester city', 'ман сити'], ['inter milan', 'интер'], ['internazionale', 'интер'], ['newcastle', 'ньюкасл'],
+        ['wolverhampton', 'вулверхэмптон'], ['wolverhampton', 'вулвз'], ['tottenham', 'тоттенхэм'], ['brighton', 'брайтон'], ['leverkusen', 'байер'], ['rb leipzig', 'лейпциг'],
+        ['getafe', 'хетафе'], ['cologne', 'кёльн'], ['hamburg', 'гамбург'], ['stuttgart', 'штутгарт'], ['werder', 'вердер'], ['genoa', 'дженоа'], ['auxerre', 'осер'], ['angers', 'анже'],
+        ['le havre', 'гавр'], ['le mans', 'ле ман'], ['lorient', 'лорьян'], ['rennais', 'ренн'], ['troyes', 'труа'], ['akhmat', 'ахмат'], ['lille', 'лилль']];
+    // когда в тексте есть эти слова, команда с таким названием не подходит (aliasOnly — только для коротких форм: «Реал» — это не обязательно Мадрид)
+    var NEG = [['athletic club', 'madrid мадрид', false], ['atletico madrid', 'bilbao бильбао', true], ['dinamo moscow', 'makhachkala махачкала', false],
+        ['real madrid', 'sociedad сосьедад betis бетис mallorca майорка мальорка oviedo овьедо valladolid вальядолид zaragoza сарагоса', true]];
+    // слова названия, которые обязаны быть в тексте; loose — достаточно первого слова (российские лиги: город опускают)
+    function needWords(name, loose) {
+        var items = words(name).filter(function (p) { return !GENERIC[p]; }).map(function (p) { return { p: p, k: wkey(p) }; }).filter(function (x) { return x.k; });
+        if (!items.length) return [];
+        if (!items.some(function (x) { return MULTI[x.p]; }) && loose) { var f = items.filter(function (x) { return x.k.length >= 3 && x.k.charAt(0) !== '='; })[0] || items[0]; return [f.k]; }
+        if (items.some(function (x) { return MULTI[x.p]; })) return items.map(function (x) { return x.k; });
+        var core = items.filter(function (x) { return !OPTIONAL[x.p]; });
+        var long = core.filter(function (x) { return x.k.length >= 3 && x.k.charAt(0) !== '='; });
+        return (long.length ? long : core.length ? core : items).map(function (x) { return x.k; });
+    }
+    function teamWords(name) { return needWords(name, false); }
+    function teamMatcher(name, loose) {
+        var need = needWords(name, loose), low = fold(name), alts = [], deny = [], denyAlias = [];
+        ALIAS.forEach(function (a) { if (low.indexOf(a[0]) >= 0) alts.push(words(a[1]).map(wkey).filter(Boolean)); });
+        NEG.forEach(function (n) { if (low.indexOf(n[0]) >= 0) (n[2] ? denyAlias : deny).push.apply(n[2] ? denyAlias : deny, words(n[1]).map(wkey).filter(Boolean)); });
+        return function (ts) {
+            if (deny.some(function (k) { return ts.set[k]; })) return false;
+            if (need.length && need.every(function (k) { return has(ts, k); })) return true;
+            if (denyAlias.some(function (k) { return ts.set[k]; })) return false;
+            return alts.some(function (ws) { return ws.length && ws.every(function (k) { return has(ts, k); }); });
+        };
+    }
+    var textCache = {};
+    function textSet(title, desc) {
+        var key = title + '|' + desc, c = textCache[key];
+        if (c) return c;
+        c = { set: {}, set2: {}, arr: [] };
+        words(title + ' ' + (desc || '')).forEach(function (p) { var k = wkey(p); if (k && !c.set[k]) { c.set[k] = 1; c.set2[k.replace(/v/g, '')] = 1; c.arr.push(k); } });
+        return (textCache[key] = c);
+    }
+    // команда встречается в тексте передачи (для проверки названий)
+    function matchTeam(name, text, loose) { return teamMatcher(name, loose)(textSet(String(text), '')); }
+    var SPORT_CH = /(матч|match|спорт|sport|футбол|football|хоккей|hockey|кхл|khl|eurosport|евроспорт|setanta|сетанта|viasat|nba|nhl|ufc|единоборств|fight|бокс|box|формул|f1|arena|баскет|basket|теннис|tennis|motor|авто)/i;
+    // описание передачи учитываем, только если по названию это спорт: в выпуске новостей команды могут просто упоминаться
+    var SPORT_TITLE = /(футбол|хоккей|баскет|теннис|матч|чемпионат|лига|кубок|кхл|нба|нхл|трансляц|football|hockey|basketball|league|cup|live)/i;
+    // обзоры и записи — не прямой эфир: показываем их после настоящих трансляций
+    var RECAP = /(обзор|повтор|запись|итоги|лучшие моменты|highlights|replay|review)/i;
+    var NOT_SPORT = /(news|новост|18\+|adult|xxx)/i;
+
+    // Для каждого события находит передачи в телепрограмме каналов: обе команды в названии/описании и начало рядом со временем матча.
+    // channels: [{ id, name, group }], progsOf(ch) → [[начало, конец, название, описание]] (по возрастанию начала).
+    // Возвращает { byEvent: { id события: [{ ch, prog }] }, sport: [каналы спортивной тематики] }
+    function findBroadcasts(events, channels, progsOf, nowSec) {
+        var byEvent = {}, sport = [];
+        var list = events.filter(function (e) { return !e.tour && e.home && e.away; }).map(function (e) { var loose = /^e:soccer[/]rus[.]1$|^t:/.test(e.lg); return { e: e, a: teamMatcher(e.home.name, loose), b: teamMatcher(e.away.name, loose), out: [] }; });
+        channels.forEach(function (ch) {
+            if (SPORT_CH.test(ch.name + ' ' + (ch.group || '')) && !NOT_SPORT.test(ch.name + ' ' + (ch.group || ''))) sport.push(ch);
+            var progs = progsOf(ch);
+            if (!progs || !progs.length || !list.length) return;
+            list.forEach(function (x) {
+                var st = x.e.start;
+                // первая передача, заканчивающаяся после начала матча (минус запас на раннюю трансляцию)
+                var lo = 0, hi = progs.length;
+                while (lo < hi) { var mid = (lo + hi) >> 1; if (progs[mid][1] > st - 1800) hi = mid; else lo = mid + 1; }
+                for (var i = lo; i < progs.length && progs[i][0] <= st + 1800; i++) {
+                    var p = progs[i];
+                    if (p[1] < st + 600) continue;
+                    var title = p[2] || '', set = textSet(title, ''), ok = x.a(set) && x.b(set);
+                    if (!ok && p[3] && SPORT_TITLE.test(title)) { set = textSet(title, p[3]); ok = x.a(set) && x.b(set); }
+                    if (ok) { x.out.push({ ch: ch, prog: p, recap: RECAP.test(title) }); break; }
+                }
+            });
+        });
+        list.forEach(function (x) {
+            if (!x.out.length) return;
+            x.out.sort(function (m, n) { return (m.recap ? 1 : 0) - (n.recap ? 1 : 0) || Math.abs(m.prog[0] - x.e.start) - Math.abs(n.prog[0] - x.e.start) || (m.ch.name < n.ch.name ? -1 : 1); });
+            byEvent[x.e.id] = x.out.slice(0, 8);
+        });
+        return { byEvent: byEvent, sport: sport };
+    }
+
+    // ---------- выборки ----------
+    function isFav(ev, teams) {
+        for (var i = 0; i < teams.length; i++) {
+            var t = teams[i];
+            if (t.lg === ev.lg && ((ev.home && ev.home.id === t.id) || (ev.away && ev.away.id === t.id))) return true;
+        }
+        return false;
+    }
+    // события по локальным дням; внутри дня — по времени
+    function groupByDay(events) {
+        var by = {}, out = [];
+        events.forEach(function (e) {
+            var d = dayStart(e.start);
+            if (!by[d]) { by[d] = { ts: d, events: [] }; out.push(by[d]); }
+            by[d].events.push(e);
+        });
+        out.forEach(function (g) { g.events.sort(function (a, b) { return a.start - b.start; }); });
+        return out.sort(function (a, b) { return a.ts - b.ts; });
+    }
+
+    var api = {
+        SPORTS: SPORTS, sportInfo: sportInfo, leagueInfo: leagueInfo, normalizeCfg: normalizeCfg,
+        parseEspn: parseEspn, parseTsdb: parseTsdb, parseKhl: parseKhl, findBroadcasts: findBroadcasts, skel: skel, teamWords: teamWords, matchTeam: matchTeam, parseEspnTable: parseEspnTable, parseTsdbTable: parseTsdbTable, parseKhlTable: parseKhlTable, hasTable: hasTable, loadTable: loadTable, favInTable: favInTable, loadLeagues: loadLeagues, loadTeams: loadTeams, clearCache: clearCache,
+        isFav: isFav, groupByDay: groupByDay, dayStart: dayStart, isoSec: isoSec, ymd: ymd
+    };
+    if (typeof module !== 'undefined') module.exports = api;
+    else root.SportCore = api;
+})(typeof window !== 'undefined' ? window : this);
+// Спорт-центр для Лампы: выбор видов спорта, лиг и любимых команд, лента событий. Использует SportCore (собирается в один файл через build.sh).
+(function () {
+    if (window.fusion_sport_ready || typeof Lampa === 'undefined' || !window.SportCore) return;
+    window.fusion_sport_ready = true;
+
+    var SC = window.SportCore;
+    var KEY = 'fusion_sport_cfg', NAME = 'Fusion TV - Спорт-центр';
+    var WD = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+
+    function now() { return Math.floor(Date.now() / 1000); }
+    function two(n) { return (n < 10 ? '0' : '') + n; }
+    function hm(t) { var d = new Date(t * 1000); return two(d.getHours()) + ':' + two(d.getMinutes()); }
+    function dm(t) { var d = new Date(t * 1000); return two(d.getDate()) + '.' + two(d.getMonth() + 1); }
+    function esc(s) { return $('<i>').text(s).html(); }
+    function dayLabel(t) {
+        var diff = Math.round((SC.dayStart(t) - SC.dayStart(now())) / 86400), d = new Date(t * 1000);
+        return (diff === 0 ? 'Сегодня' : diff === -1 ? 'Вчера' : diff === 1 ? 'Завтра' : WD[d.getDay()]) + ', ' + dm(t);
+    }
+    function getCfg() { return SC.normalizeCfg(Lampa.Storage.get(KEY, '{}')); }
+    function saveCfg(c) { Lampa.Storage.set(KEY, SC.normalizeCfg(c)); }
+    function clone(c) { return JSON.parse(JSON.stringify(c)); }
+
+    // ---------- сеть ----------
+    function getJson(url) {
+        return new Promise(function (res, rej) {
+            var done = false, timer = setTimeout(function () { if (!done) { done = true; rej(new Error('Таймаут')); } }, 15000);
+            function ok(v) { if (done) return; done = true; clearTimeout(timer); res(v); }
+            function fail(e) { if (done) return; done = true; clearTimeout(timer); rej(e instanceof Error ? e : new Error('Ошибка загрузки')); }
+            if (typeof window.fetch === 'function') {
+                window.fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(ok, fail);
+            } else {
+                new Lampa.Reguest().native(url, function (t) { try { ok(typeof t === 'string' ? JSON.parse(t) : t); } catch (e) { fail(e); } }, fail, false, { dataType: 'text' });
+            }
+        });
+    }
+    var DEPS = { get: getJson, now: now, wait: function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); } };
+
+    var CSS = '.sprt{display:flex;flex-direction:column;padding:0 1.5em;box-sizing:border-box}' +
+        '.sprt__menu{flex-shrink:0;position:relative;margin-bottom:.6em}.sprt__main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column}' +
+        '.sprt__scr{flex:1;min-height:0;position:relative;overflow:hidden}.sprt__scr .scroll{height:100%}.sprt__menu .scroll__body{display:flex;flex-wrap:nowrap}' +
+        '.sprt-cat{padding:.55em 1.1em;border-radius:2em;font-size:1em;display:flex;align-items:center;white-space:nowrap;margin-right:.5em;flex-shrink:0;background:rgba(255,255,255,.06)}.sprt-cat.sub{font-size:.92em;opacity:.85}' +
+        '.sprt-cat.active{background:rgba(59,130,246,.45)}.sprt-cat.focus{background:#fff;color:#000;opacity:1}.sprt-cat span{opacity:.5;margin-left:.5em}' +
+        '.sprt-head{margin-bottom:.6em}.sprt-head__t{font-size:1.6em;font-weight:600}.sprt-head__s{opacity:.6;margin-top:.2em;font-size:.95em}' +
+        '.sprt-day{font-size:1.1em;font-weight:600;margin:.9em 0 .4em;opacity:.8}' +
+        // сетка карточек: три в ряд, «главное сегодня» — по две крупных
+        '.sprt-cards{display:flex;flex-wrap:wrap;gap:.6em;margin-bottom:.4em}' +
+        '.sprt-card{box-sizing:border-box;width:calc(33.333% - .4em);padding:.7em .9em;border-radius:.5em;background:rgba(255,255,255,.08);border:2px solid transparent;display:flex;flex-direction:column}' +
+        '.sprt-card.big{width:calc(50% - .3em);padding:.9em 1.1em;background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.55)}' +
+        '.sprt-card.fav{border-color:rgba(251,191,36,.55)}.sprt-card.focus{background:#fff;color:#000;border-color:#fff}' +
+        '.sprt-card__top{display:flex;justify-content:space-between;align-items:baseline;font-size:.8em;opacity:.75;margin-bottom:.4em}.sprt-card__top b{font-size:1.25em;opacity:1}' +
+        '.sprt-card__lg{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:.6em}.sprt-card__st{white-space:nowrap}' +
+        '.sprt-card.live .sprt-card__st{color:#ef4444;font-weight:700;opacity:1}.sprt-card.focus.live .sprt-card__st{color:#b91c1c}' +
+        '.sprt-tm{display:flex;align-items:center;height:2.3em}.sprt-tm img{width:1.8em;height:1.8em;object-fit:contain;margin-right:.7em;flex-shrink:0}.sprt-card.big .sprt-tm{height:2.8em;font-size:1.15em}' +
+        '.sprt-tm__n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sprt-tm__s{font-weight:700;font-size:1.25em;margin-left:.8em;min-width:1.5em;text-align:right}' +
+        '.sprt-card__title{font-size:1.1em;line-height:1.3;min-height:4.6em;display:flex;align-items:center}' +
+        '.sprt-card__foot.has{color:#4ade80;opacity:1;font-weight:600}.sprt-card.focus .sprt-card__foot.has{color:#15803d}' +
+        '.sprt-card__foot{margin-top:.4em;font-size:.75em;opacity:.6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:1.2em}' +
+        '@media (max-width:1100px){.sprt-card{width:calc(50% - .3em)}}@media (max-width:700px){.sprt-card,.sprt-card.big{width:100%}}' +
+        // таблицы: выбор лиги, карточки «мои команды», строки с колонками
+        '.sprt-chips{display:flex;flex-wrap:wrap;gap:.5em;margin-bottom:.4em}.sprt-chip{padding:.5em 1em;border-radius:2em;background:rgba(255,255,255,.1);font-size:.95em}.sprt-chip.on{background:rgba(59,130,246,.55)}.sprt-chip.focus{background:#fff;color:#000}' +
+        '.sprt-mine__pos{font-size:1.6em;font-weight:700;margin-left:.6em;white-space:nowrap}' +
+        '.sprt-tr{display:flex;align-items:center;padding:.35em .8em;border-radius:.4em;margin-bottom:.2em;background:rgba(255,255,255,.06);border:2px solid transparent}.sprt-tr.hd{background:none;opacity:.6;font-size:.85em}' +
+        '.sprt-tr.fav{background:rgba(251,191,36,.16);border-color:rgba(251,191,36,.5)}.sprt-tr.focus{background:#fff;color:#000;border-color:#fff}' +
+        '.sprt-tr__p{width:2.4em;flex-shrink:0;opacity:.8}.sprt-tr__n{flex:1;min-width:0;display:flex;align-items:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.sprt-tr__n img{width:1.5em;height:1.5em;object-fit:contain;margin-right:.6em;flex-shrink:0}' +
+        '.sprt-tr__c{width:4.2em;flex-shrink:0;text-align:right}.sprt-tr__c:last-child{font-weight:700}' +
+        '.sprt-empty{padding:2em;opacity:.7;line-height:1.5}.sprt-sub{font-size:1.1em;font-weight:600;margin:1em 0 .5em}' +
+        '.sprt-grid{display:flex;flex-wrap:wrap;gap:.5em}.sprt-tile{display:flex;align-items:center;padding:.7em 1.1em;border-radius:.4em;background:rgba(255,255,255,.08);font-size:1.05em}' +
+        '.sprt-tile img{width:1.6em;height:1.6em;object-fit:contain;margin-right:.6em}.sprt-tile.on{background:rgba(59,130,246,.55)}.sprt-tile.focus{background:#fff;color:#000}' +
+        '.sprt-tile.on::before{content:"✓ ";margin-right:.3em}' +
+        '.sprt-bar{display:flex;gap:.6em;margin-top:1.4em}.sprt-btn{padding:.7em 1.4em;border-radius:.4em;background:rgba(255,255,255,.14)}.sprt-btn.focus{background:#fff;color:#000}';
+
+    function Comp() {
+        var self = this;
+        var html = $('<div class="sprt"><div class="sprt__menu"></div><div class="sprt__main"><div class="sprt-head"></div><div class="sprt__scr"></div></div></div>');
+        var box = html.find('.sprt__main');
+        var menuScroll = new Lampa.Scroll({ horizontal: true, mask: true, over: true });
+        var listScroll = new Lampa.Scroll({ mask: true, over: true, step: 250 });
+        html.find('.sprt__menu').append(menuScroll.render());
+        html.find('.sprt__scr').append(listScroll.render());
+
+        var cfg = getCfg(), view = 'feed', events = [], failed = 0, total = 0, updated = 0, sig = '', loading = false, loadSeq = 0;
+        var lastMenu = null, lastCard = null, menuEls = {}, zone = 'sport_menu', inited = false, timer = null;
+        var dr = null, steps = [], si = 0, setupSeq = 0; // состояние мастера настройки
+        var bc = {}, sportCh = [], cardIndex = {}, scanKey = ''; // где смотреть: передачи плейлиста по событиям, спортивные каналы, карточки по id
+
+        function fit() {
+            var top = 0, e = html[0];
+            while (e) { top += e.offsetTop || 0; e = e.offsetParent; }
+            html.css('height', Math.max(200, window.innerHeight - top - 8) + 'px');
+        }
+        $(window).on('resize', fit);
+        [300, 1000, 2500].forEach(function (ms) { setTimeout(function () { if (html.closest('body').length) fit(); }, ms); });
+
+        function toMenu() { zone = 'sport_menu'; Lampa.Controller.toggle('sport_menu'); }
+        function toList() { zone = 'sport_list'; Lampa.Controller.toggle('sport_list'); }
+        function head(title, sub) { box.find('.sprt-head').empty().append($('<div class="sprt-head__t"></div>').text(title)).append($('<div class="sprt-head__s"></div>').text(sub || '')); }
+        function empty(text) { listScroll.clear(); listScroll.reset(); lastCard = null; listScroll.append($('<div class="sprt-empty"></div>').text(text)); }
+
+        // ---------- меню ----------
+        function viewName(v) {
+            if (v === 'feed') return 'Моя лента';
+            if (v === 'fav') return '★ Мои команды';
+            if (v === 'live') return '● Сейчас в эфире';
+            if (v === 'setup') return 'Настройка';
+            if (v === 'tables') return 'Таблицы';
+            if (v.indexOf('sport:') === 0) { var s = SC.sportInfo(v.slice(6)); return s ? s.name : ''; }
+            var l = SC.leagueInfo(v.slice(3)); return l ? l.name : '';
+        }
+        function pick(v) {
+            if (v === 'feed') return events;
+            if (v === 'fav') return events.filter(function (e) { return SC.isFav(e, cfg.teams); });
+            if (v === 'live') return events.filter(function (e) { return e.state === 'in'; });
+            if (v.indexOf('sport:') === 0) return events.filter(function (e) { var l = SC.leagueInfo(e.lg); return l && l.sport === v.slice(6); });
+            return events.filter(function (e) { return e.lg === v.slice(3); });
+        }
+        function buildMenu() {
+            var list = [{ id: 'feed', name: 'Моя лента', n: pick('feed').length }, { id: 'fav', name: '★ Мои команды', n: pick('fav').length }, { id: 'live', name: '● Сейчас в эфире', n: pick('live').length }, { id: 'tables', name: '▤ Таблицы', n: '' }];
+            cfg.sports.forEach(function (sid) {
+                var s = SC.sportInfo(sid), ls = cfg.leagues.filter(function (l) { return SC.leagueInfo(l).sport === sid; });
+                list.push({ id: 'sport:' + sid, name: s.name, n: pick('sport:' + sid).length });
+                if (ls.length > 1) ls.forEach(function (l) { list.push({ id: 'lg:' + l, name: SC.leagueInfo(l).name, n: pick('lg:' + l).length, sub: true }); });
+            });
+            list.push({ id: 'refresh', name: '⟳ Обновить', n: '' }, { id: 'setup', name: '⚙ Настроить', n: '' });
+            menuScroll.clear(); menuScroll.reset(); menuEls = {};
+            list.forEach(function (e) {
+                var el = $('<div class="sprt-cat selector"><div></div><span></span></div>').toggleClass('sub', !!e.sub);
+                el.children().first().text(e.name); el.children().last().text(e.n);
+                el.on('hover:focus', function () { lastMenu = el[0]; menuScroll.update(el); });
+                el.on('hover:enter', function () {
+                    if (e.id === 'setup') { startSetup(false); return toList(); }
+                    if (e.id === 'refresh') return load(true);
+                    // вкладка переключает раздел, курсор остаётся на ней: чтобы листать вкладки дальше; вниз — в содержимое
+                    show(e.id, false);
+                });
+                menuEls[e.id] = el; menuScroll.append(el);
+            });
+            markCat();
+        }
+        function markCat() { Object.keys(menuEls).forEach(function (id) { menuEls[id].toggleClass('active', id === view); }); }
+
+        // ---------- лента ----------
+        function statusLine() {
+            var s = updated ? 'обновлено ' + hm(updated) : '';
+            if (failed) s += (s ? ' · ' : '') + 'часть данных не загрузилась (' + failed + ' из ' + total + ')';
+            return s;
+        }
+
+        // «▶ Матч! Футбол 1»: матч найден в телепрограмме плейлиста пользователя
+        function applyBadge(ev, el) {
+            var m = bc[ev.id];
+            if (!m || !m.length) return;
+            var names = m.slice(0, 2).map(function (x) { return x.ch.name; }).join(', ') + (m.length > 2 ? ' +' + (m.length - 2) : '');
+            el.find('.sprt-card__foot').addClass('has').text('▶ ' + names);
+        }
+
+        function eventCard(ev, big) {
+            var lg = SC.leagueInfo(ev.lg), fav = SC.isFav(ev, cfg.teams);
+            var el = $('<div class="sprt-card selector"><div class="sprt-card__top"><span class="sprt-card__lg"></span><span class="sprt-card__st"></span></div><div class="sprt-card__body"></div><div class="sprt-card__foot"></div></div>')
+                .toggleClass('live', ev.state === 'in').toggleClass('fav', fav).toggleClass('big', !!big);
+            el.find('.sprt-card__lg').text(lg ? lg.name : '');
+            // время всегда, статус (LIVE, завершён) рядом; у многодневных турниров вместо времени — дата
+            el.find('.sprt-card__st').empty().append($('<b></b>').text(ev.tour && ev.end ? dm(ev.start) : hm(ev.start))).append(ev.status ? $('<span></span>').text(' · ' + ev.status) : '');
+            var body = el.find('.sprt-card__body');
+            if (ev.tour) {
+                body.append($('<div class="sprt-card__title"></div>').text(ev.name));
+            } else {
+                [ev.home, ev.away].forEach(function (t) {
+                    var row = $('<div class="sprt-tm"></div>');
+                    if (t.logo) row.append($('<img loading="lazy">').attr('src', t.logo).on('error', function () { $(this).remove(); }));
+                    var star = SC.isFav({ lg: ev.lg, home: t, away: null }, cfg.teams);
+                    row.append($('<div class="sprt-tm__n"></div>').text((star ? '★ ' : '') + t.name));
+                    row.append($('<div class="sprt-tm__s"></div>').text(ev.state === 'pre' ? '' : t.score));
+                    body.append(row);
+                });
+            }
+            var foot = [];
+            if (ev.venue) foot.push(ev.venue);
+            if (ev.tv.length) foot.push('📺 ' + ev.tv.join(', '));
+            el.find('.sprt-card__foot').text(foot.join(' · '));
+            cardIndex[ev.id] = el; applyBadge(ev, el);
+            el.on('hover:focus', function () { lastCard = el[0]; listScroll.update(el); }).on('hover:enter hover:long', function () { eventMenu(ev); });
+            return el;
+        }
+
+        function renderFeed(keepIdx) {
+            cardIndex = {};
+            var list = pick(view), t = now(), today = SC.dayStart(t);
+            head(viewName(view), (list.length ? list.length + ' событий' : '') + (statusLine() ? (list.length ? ' · ' : '') + statusLine() : ''));
+            listScroll.clear(); listScroll.reset(); lastCard = null;
+            if (!list.length) {
+                empty(loading ? 'Загрузка...' : view === 'fav' ? (cfg.teams.length ? 'У ваших команд нет матчей в ближайшие дни' : 'Любимых команд пока нет. Выберите их в «Настроить» или удерживайте OK на матче') : view === 'live' ? 'Сейчас нет матчей в прямом эфире' : 'Событий в ближайшие дни нет');
+                return;
+            }
+            // главное: сегодняшние матчи любимых команд — сверху, крупными карточками (идущие, затем по времени)
+            var main = list.filter(function (e) { return SC.dayStart(e.start) === today && SC.isFav(e, cfg.teams); });
+            main.sort(function (a, b) { return (b.state === 'in') - (a.state === 'in') || (a.state === 'post') - (b.state === 'post') || a.start - b.start; });
+            // идущие турниры, начавшиеся раньше сегодняшнего дня, собираем отдельно, чтобы они не терялись среди вчерашних дат
+            var ongoing = list.filter(function (e) { return e.tour && e.state === 'in' && e.start < today && main.indexOf(e) < 0; });
+            var rest = list.filter(function (e) { return ongoing.indexOf(e) < 0 && main.indexOf(e) < 0; });
+            var cards = [], firstUpcoming = null;
+            function section(title, evs, big, upcoming) {
+                if (!evs.length) return;
+                listScroll.append($('<div class="sprt-day"></div>').text(title));
+                var g = $('<div class="sprt-cards"></div>');
+                evs.forEach(function (e) {
+                    var c = eventCard(e, big);
+                    g.append(c); cards.push(c);
+                    if (!firstUpcoming && (upcoming === true || (upcoming === 'auto' && e.state !== 'post'))) firstUpcoming = c;
+                });
+                listScroll.append(g);
+            }
+            section('★ Сегодня играют ваши команды', main, true, true);
+            section('Идут сейчас', ongoing, false, true);
+            SC.groupByDay(rest).forEach(function (g) { section(dayLabel(g.ts), g.events, false, g.ts >= today ? 'auto' : false); });
+            // без запомненной позиции начинаем с главного, затем с ближайшего незавершённого события, а не с вчерашних результатов
+            var pick0 = keepIdx !== undefined && cards[keepIdx] ? cards[keepIdx] : (firstUpcoming || cards[0]);
+            lastCard = pick0 ? pick0[0] : null;
+        }
+
+        function focusIdx() { var all = listScroll.render().find('.sprt-card'); return all.index(all.filter('.focus')); }
+
+        // поиск матчей в телепрограмме плейлиста: один раз на набор событий, карточки обновляются на месте
+        function scanBroadcast() {
+            var I = window.FusionIptv;
+            if (!I || !I.configured()) return;
+            var evs = events.filter(function (e) { return !e.tour; });
+            var key = evs.map(function (e) { return e.id; }).join('|');
+            if (key === scanKey) return;
+            I.ready().then(function () {
+                var r = SC.findBroadcasts(evs, I.channels(), I.programs, now());
+                bc = r.byEvent; sportCh = r.sport; scanKey = key;
+                evs.forEach(function (e) { if (cardIndex[e.id]) applyBadge(e, cardIndex[e.id]); });
+            }, function () { });
+        }
+
+        // «Где смотреть»: передачи с этим матчем в плейлисте, а если точной передачи нет — спортивные каналы
+        function whereMenu(ev) {
+            var I = window.FusionIptv;
+            var back = function () { toList(); };
+            if (!I || !I.configured()) { Lampa.Noty.show('Добавьте плейлист в Настройки → FusionTV'); return back(); }
+            Lampa.Noty.show('Ищу в плейлисте...');
+            I.ready().then(function () {
+                var r = SC.findBroadcasts([ev], I.channels(), I.programs, now()), m = r.byEvent[ev.id] || [], items, title;
+                if (m.length) {
+                    title = 'Где смотреть: ' + ev.name;
+                    items = m.map(function (x) { return { title: esc(x.ch.name + ' · ' + hm(x.prog[0]) + ' ' + (x.prog[2] || '')), ch: x.ch, prog: x.prog }; });
+                } else {
+                    title = 'Точной передачи в программе нет. Спортивные каналы';
+                    var t = ev.start;
+                    items = r.sport.slice(0, 15).map(function (c) {
+                        var cur = I.programs(c).filter(function (p) { return p[0] <= t && t < p[1]; })[0];
+                        return { title: esc(c.name + (cur ? ' · ' + cur[2] : '')), ch: c, prog: ev.state === 'post' ? cur : null };
+                    });
+                }
+                if (!items.length) { Lampa.Noty.show('В плейлисте нет подходящих каналов'); return back(); }
+                Lampa.Select.show({ title: esc(title), items: items, onBack: back, onSelect: function (a) { I.watch(a.ch, a.prog); } });
+            }, function (e) { Lampa.Noty.show(esc('Плейлист: ' + (e && e.message || 'не загрузился'))); back(); });
+        }
+
+        function eventMenu(ev) {
+            var items = [{ title: '▶ Где смотреть', act: 'where' }], lg = SC.leagueInfo(ev.lg);
+            if (!ev.tour && lg && lg.teams) {
+                [ev.home, ev.away].forEach(function (t) {
+                    if (!t.id) return;
+                    var on = SC.isFav({ lg: ev.lg, home: t, away: null }, cfg.teams);
+                    items.push({ title: esc((on ? 'Убрать из любимых: ' : '★ В любимые: ') + t.name), act: 'fav', t: t });
+                });
+            }
+            items.push({ title: 'Подробности', act: 'info' });
+            var idx = focusIdx();
+            Lampa.Select.show({
+                title: esc(ev.name), items: items, onBack: function () { toList(); },
+                onSelect: function (a) {
+                    if (a.act === 'where') return whereMenu(ev);
+                    if (a.act === 'info') {
+                        Lampa.Noty.show(esc(ev.name + ' · ' + dayLabel(ev.start) + ' ' + hm(ev.start) + (ev.venue ? ' · ' + ev.venue : '') + (ev.tv.length ? ' · ' + ev.tv.join(', ') : '')));
+                        return toList();
+                    }
+                    var t = a.t, k = cfg.teams.filter(function (x) { return !(x.lg === ev.lg && x.id === t.id); });
+                    if (k.length === cfg.teams.length) k.push({ lg: ev.lg, id: t.id, name: t.name, logo: t.logo });
+                    cfg.teams = k; saveCfg(cfg); cfg = getCfg();
+                    buildMenu(); renderFeed(idx < 0 ? undefined : idx); finishRender();
+                    toList();
+                }
+            });
+        }
+
+        // перерисовка списка: новые элементы попадают в набор навигации Лампы
+        function finishRender() {
+            Lampa.Controller.collectionSet(html.find('.sprt__scr'));
+            if (Lampa.Controller.enabled && Lampa.Controller.enabled().name === 'sport_list') Lampa.Controller.collectionFocus(lastCard || false, html.find('.sprt__scr'));
+        }
+
+        function show(v, focusList) {
+            view = v; markCat();
+            if (v === 'tables') { renderTables(); if (focusList) toList(); return; }
+            renderFeed();
+            finishRender();
+            scanBroadcast();
+            if (focusList) toList();
+        }
+
+        // ---------- таблицы ----------
+        var tblLg = null, tblSeq = 0;
+        function tableLeagues() { return cfg.leagues.filter(function (l) { return SC.hasTable(l); }); }
+        function ordinalName(r) { return r.pos + '-е место'; }
+
+        // atChip: после выбора лиги или правки любимых остаёмся у вкладок, а при входе в раздел — вверху экрана
+        var tblAtChip = false;
+        function renderTables(atChip) {
+            tblAtChip = !!atChip;
+            var seq = ++tblSeq, lgs = tableLeagues();
+            head('Таблицы', '');
+            listScroll.clear(); listScroll.reset(); lastCard = null;
+            if (!lgs.length) { empty('У выбранных лиг нет турнирных таблиц'); finishRender(); return; }
+            if (!tblLg || lgs.indexOf(tblLg) < 0) {
+                var favLg = cfg.teams.filter(function (t) { return lgs.indexOf(t.lg) >= 0; })[0];
+                tblLg = favLg ? favLg.lg : lgs[0];
+            }
+            var favLgs = [];
+            cfg.teams.forEach(function (t) { if (lgs.indexOf(t.lg) >= 0 && favLgs.indexOf(t.lg) < 0) favLgs.push(t.lg); });
+            var need = favLgs.slice(); if (need.indexOf(tblLg) < 0) need.push(tblLg);
+            listScroll.append($('<div class="sprt-empty"></div>').text('Загрузка таблиц...'));
+            finishRender();
+            var tables = {};
+            // сначала выбранная лига, остальные следом: источники с лимитом запросов (TheSportsDB) не должны задерживать показ
+            Promise.all(need.map(function (id) { return SC.loadTable(DEPS, id).then(function (t) { tables[id] = t; }, function () { tables[id] = undefined; }); })).then(function () {
+                if (seq !== tblSeq || view !== 'tables') return;
+                drawTables(lgs, favLgs, tables);
+            });
+        }
+
+        function drawTables(lgs, favLgs, tables) {
+            listScroll.clear(); listScroll.reset(); lastCard = null;
+            head('Таблицы', SC.leagueInfo(tblLg).name);
+            var firstFocus = null, firstMine = null;
+            // выбор лиги
+            var chips = $('<div class="sprt-chips"></div>');
+            lgs.forEach(function (id) {
+                var c = $('<div class="sprt-chip selector"></div>').text(SC.leagueInfo(id).name).toggleClass('on', id === tblLg);
+                c.on('hover:focus', function () { lastCard = c[0]; listScroll.update(c); }).on('hover:enter', function () { tblLg = id; renderTables(true); });
+                if (id === tblLg) firstFocus = c;
+                chips.append(c);
+            });
+
+            // мои команды во всех таблицах
+            var mine = [];
+            cfg.teams.forEach(function (t) {
+                var tb = tables[t.lg]; if (!tb) return;
+                SC.favInTable(tb, [t], t.lg).forEach(function (r) { mine.push({ lg: t.lg, row: r, cols: tb.cols }); });
+            });
+            if (mine.length) {
+                listScroll.append($('<div class="sprt-day"></div>').text('★ Мои команды в таблицах'));
+                var cards = $('<div class="sprt-cards"></div>');
+                mine.forEach(function (m) {
+                    var el = $('<div class="sprt-card fav selector"><div class="sprt-card__top"><span class="sprt-card__lg"></span><span></span></div><div class="sprt-card__body"></div><div class="sprt-card__foot"></div></div>');
+                    el.find('.sprt-card__lg').text(SC.leagueInfo(m.lg).name + (m.row.group ? ' · ' + m.row.group : ''));
+                    var row = $('<div class="sprt-tm"></div>');
+                    if (m.row.logo) row.append($('<img loading="lazy">').attr('src', m.row.logo).on('error', function () { $(this).remove(); }));
+                    row.append($('<div class="sprt-tm__n"></div>').text(m.row.name)).append($('<div class="sprt-mine__pos"></div>').text(ordinalName(m.row)));
+                    el.find('.sprt-card__body').append(row);
+                    el.find('.sprt-card__foot').text(m.cols.map(function (c, i) { return c + ' ' + m.row.v[i]; }).join(' · '));
+                    el.on('hover:focus', function () { lastCard = el[0]; listScroll.update(el); }).on('hover:enter', function () { tblLg = m.lg; renderTables(true); });
+                    if (!firstMine) firstMine = el;
+                    cards.append(el);
+                });
+                listScroll.append(cards);
+            }
+
+            // вкладки лиг и полная таблица выбранной лиги — под блоком «мои команды»
+            listScroll.append($('<div class="sprt-day"></div>').text('Таблицы лиг'));
+            listScroll.append(chips);
+            var tb = tables[tblLg];
+            if (!tb) {
+                listScroll.append($('<div class="sprt-empty"></div>').text(tb === undefined ? 'Не удалось загрузить таблицу' : 'У этой лиги нет таблицы или сезон ещё не начался'));
+            } else {
+                var favIds = {};
+                cfg.teams.forEach(function (t) { if (t.lg === tblLg) favIds[t.id] = 1; });
+                tb.groups.forEach(function (g) {
+                    if (g.name) listScroll.append($('<div class="sprt-day"></div>').text(g.name));
+                    var hd = $('<div class="sprt-tr hd"><span class="sprt-tr__p">#</span><span class="sprt-tr__n"></span></div>');
+                    tb.cols.forEach(function (c) { hd.append($('<span class="sprt-tr__c"></span>').text(c)); });
+                    var box = $('<div></div>').append(hd);
+                    g.rows.forEach(function (r) {
+                        var on = !!favIds[r.id];
+                        var el = $('<div class="sprt-tr selector"><span class="sprt-tr__p"></span><span class="sprt-tr__n"><span></span></span></div>').toggleClass('fav', on);
+                        el.find('.sprt-tr__p').text(r.pos);
+                        if (r.logo) el.find('.sprt-tr__n').prepend($('<img loading="lazy">').attr('src', r.logo).on('error', function () { $(this).remove(); }));
+                        el.find('.sprt-tr__n span').text((on ? '★ ' : '') + r.name);
+                        r.v.forEach(function (v) { el.append($('<span class="sprt-tr__c"></span>').text(v)); });
+                        el.on('hover:focus', function () { lastCard = el[0]; listScroll.update(el); }).on('hover:enter hover:long', function () { rowMenu(r); });
+                        box.append(el);
+                    });
+                    listScroll.append(box);
+                });
+            }
+            // фокус: при входе — первая карточка «мои команды» (экран остаётся вверху), иначе вкладка выбранной лиги
+            var f = tblAtChip ? firstFocus : (firstMine || firstFocus);
+            lastCard = f ? f[0] : null;
+            finishRender();
+        }
+
+        function rowMenu(r) {
+            var lg = SC.leagueInfo(tblLg);
+            if (!lg || !lg.teams) return;
+            var on = cfg.teams.some(function (t) { return t.lg === tblLg && t.id === r.id; });
+            Lampa.Select.show({
+                title: esc(r.name), onBack: function () { toList(); },
+                items: [{ title: on ? 'Убрать из любимых' : '★ В любимые' }],
+                onSelect: function () {
+                    var k = cfg.teams.filter(function (t) { return !(t.lg === tblLg && t.id === r.id); });
+                    if (k.length === cfg.teams.length) k.push({ lg: tblLg, id: r.id, name: r.name, logo: r.logo });
+                    cfg.teams = k; saveCfg(cfg); cfg = getCfg();
+                    buildMenu(); renderTables(true); toList();
+                }
+            });
+        }
+
+        // ---------- загрузка ----------
+        function load(force, quiet) {
+            var ids = cfg.leagues.slice();
+            if (!ids.length) { events = []; buildMenu(); return startSetup(true); }
+            var seq = ++loadSeq;
+            loading = true;
+            if (!quiet && view !== 'setup' && view !== 'tables') { renderFeed(); finishRender(); }
+            return SC.loadLeagues(DEPS, ids, { force: !!force }).then(function (r) {
+                if (seq !== loadSeq) return;
+                var s = r.events.map(function (e) { return e.id + e.state + e.status + (e.home ? e.home.score + ':' + e.away.score : ''); }).join('|') + '#' + r.failed;
+                var changed = s !== sig;
+                sig = s; events = r.events; failed = r.failed; total = r.total; updated = now(); loading = false;
+                if (view === 'tables') { buildMenu(); return; }
+                if (view === 'setup') return;
+                if (quiet && !changed) { scanBroadcast(); return; }
+                var idx = quiet ? focusIdx() : -1;
+                buildMenu(); renderFeed(idx >= 0 ? idx : undefined); finishRender();
+                scanBroadcast();
+            }).catch(function (e) { loading = false; if (seq === loadSeq && !quiet && view !== 'setup' && view !== 'tables') empty('Не удалось загрузить: ' + (e && e.message || e)); });
+        }
+
+        // ---------- мастер настройки: вид спорта → лига → любимая команда ----------
+        function effectiveLeagues() { return dr.leagues.filter(function (l) { return dr.sports.indexOf(SC.leagueInfo(l).sport) >= 0; }); }
+        function computeSteps() {
+            var st = [{ t: 'sports' }];
+            if (dr.sports.some(function (id) { return SC.sportInfo(id).leagues.length > 1; })) st.push({ t: 'leagues' });
+            effectiveLeagues().forEach(function (l) { if (SC.leagueInfo(l).teams) st.push({ t: 'teams', lg: l }); });
+            return st;
+        }
+        function startSetup(first) {
+            cfg = getCfg(); dr = clone(cfg); si = 0; steps = computeSteps(); view = 'setup'; markCat();
+            renderStep(first);
+        }
+        function tile(label, on, onToggle, logo) {
+            var el = $('<div class="sprt-tile selector"></div>').toggleClass('on', on);
+            if (logo) el.append($('<img loading="lazy">').attr('src', logo).on('error', function () { $(this).remove(); }));
+            el.append($('<span></span>').text(label));
+            el.on('hover:focus', function () { lastCard = el[0]; listScroll.update(el); }).on('hover:enter', function () { el.toggleClass('on', onToggle()); });
+            return el;
+        }
+        function toggleIn(arr, v) { var i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); else arr.push(v); return i < 0; }
+
+        function renderStep(first) {
+            var seq = ++setupSeq, step = steps[si];
+            listScroll.clear(); listScroll.reset(); lastCard = null;
+            var title = 'Шаг ' + (si + 1) + ' из ' + steps.length + ': ';
+            var body = $('<div></div>');
+            listScroll.append(body);
+
+            function bar() {
+                var b = $('<div class="sprt-bar"></div>');
+                var last = si === steps.length - 1;
+                if (si || !first) {
+                    var back = $('<div class="sprt-btn selector"></div>').text(si ? '‹ Назад' : 'Отмена');
+                    back.on('hover:focus', function () { lastCard = back[0]; listScroll.update(back); }).on('hover:enter', function () { if (si) { si--; steps = computeSteps(); renderStep(first); } else cancel(); });
+                    b.append(back);
+                }
+                var next = $('<div class="sprt-btn selector"></div>').text(last ? 'Готово' : 'Далее ›');
+                next.on('hover:focus', function () { lastCard = next[0]; listScroll.update(next); }).on('hover:enter', function () { advance(first); });
+                b.append(next);
+                return b;
+            }
+            function ready() { body.append(bar()); finishList(first); }
+
+            if (step.t === 'sports') {
+                head(title + 'виды спорта', 'Отметьте, за чем следите (OK — выбрать)');
+                var g = $('<div class="sprt-grid"></div>');
+                SC.SPORTS.forEach(function (s) {
+                    g.append(tile(s.name, dr.sports.indexOf(s.id) >= 0, function () {
+                        var on = toggleIn(dr.sports, s.id);
+                        // лиги вида спорта сбрасываем; при включении сразу выбираем первую в списке как подсказку
+                        dr.leagues = dr.leagues.filter(function (id) { return SC.leagueInfo(id).sport !== s.id; });
+                        if (on) dr.leagues.push(s.leagues[0].id);
+                        steps = computeSteps();
+                        return on;
+                    }));
+                });
+                body.append(g); ready();
+            } else if (step.t === 'leagues') {
+                head(title + 'лиги', 'Чемпионаты разных стран, включая Россию и страны СНГ');
+                dr.sports.forEach(function (sid) {
+                    var s = SC.sportInfo(sid);
+                    if (s.leagues.length < 2) return;
+                    body.append($('<div class="sprt-sub"></div>').text(s.name));
+                    var g = $('<div class="sprt-grid"></div>');
+                    s.leagues.forEach(function (l) { g.append(tile(l.name, dr.leagues.indexOf(l.id) >= 0, function () { var on = toggleIn(dr.leagues, l.id); steps = computeSteps(); return on; })); });
+                    body.append(g);
+                });
+                ready();
+            } else {
+                var lg = SC.leagueInfo(step.lg);
+                head(title + 'любимые команды', lg.name + ' — по желанию, можно пропустить');
+                body.append($('<div class="sprt-empty"></div>').text('Загрузка команд...'));
+                SC.loadTeams(DEPS, step.lg).then(function (list) { return list; }, function () { return null; }).then(function (list) {
+                    if (seq !== setupSeq) return;
+                    body.empty();
+                    if (!list || !list.length) body.append($('<div class="sprt-empty"></div>').text(list ? 'Список команд пуст' : 'Не удалось загрузить команды. Можно продолжить без них'));
+                    else {
+                        var g = $('<div class="sprt-grid"></div>'), cur = null;
+                        list.forEach(function (t) {
+                            // у F1 в одном списке команды и пилоты: у каждой группы свой заголовок
+                            if (t.group && t.group !== cur) { cur = t.group; if (g.children().length) body.append(g); body.append($('<div class="sprt-sub"></div>').text(cur)); g = $('<div class="sprt-grid"></div>'); }
+                            g.append(tile(t.name, dr.teams.some(function (x) { return x.lg === step.lg && x.id === t.id; }), function () {
+                                var k = dr.teams.filter(function (x) { return !(x.lg === step.lg && x.id === t.id); });
+                                if (k.length === dr.teams.length) k.push({ lg: step.lg, id: t.id, name: t.name, logo: t.logo });
+                                var on = k.length > dr.teams.length; dr.teams = k; return on;
+                            }, t.logo));
+                        });
+                        body.append(g);
+                    }
+                    ready();
+                });
+            }
+        }
+
+        function finishList(first) {
+            Lampa.Controller.collectionSet(html.find('.sprt__scr'));
+            if (first || zone === 'sport_list') toList();
+        }
+        function advance(first) {
+            var step = steps[si];
+            if (step.t === 'sports' && !dr.sports.length) return Lampa.Noty.show('Выберите хотя бы один вид спорта');
+            if (step.t === 'leagues') {
+                var bad = dr.sports.filter(function (sid) { return !dr.leagues.some(function (l) { return SC.leagueInfo(l).sport === sid; }); });
+                if (bad.length) return Lampa.Noty.show(esc('Выберите лигу: ' + SC.sportInfo(bad[0]).name));
+            }
+            steps = computeSteps();
+            if (si < steps.length - 1) { si++; return renderStep(first); }
+            saveCfg(dr); cfg = getCfg(); dr = null; view = 'feed'; sig = '';
+            Lampa.Noty.show('Спорт-центр настроен');
+            buildMenu(); load(false); lastMenu = menuEls.feed && menuEls.feed[0]; toMenu();
+        }
+        function cancel() { dr = null; view = 'feed'; buildMenu(); renderFeed(); finishRender(); toMenu(); }
+
+        // ---------- жизненный цикл ----------
+        this.create = function () { return html; };
+        this.render = function () { return html; };
+
+        this.start = function () {
+            if (Lampa.Activity.active() && Lampa.Activity.active().activity !== this.activity) return;
+            fit();
+            // вкладки сверху: влево/вправо по вкладкам (с первой — боковое меню Лампы), вниз — в содержимое
+            Lampa.Controller.add('sport_menu', {
+                toggle: function () { zone = 'sport_menu'; Lampa.Controller.collectionSet(menuScroll.render()); Lampa.Controller.collectionFocus(lastMenu || false, menuScroll.render()); },
+                up: function () { Lampa.Controller.toggle('head'); },
+                down: function () { if (html.find('.sprt__scr .selector').length) toList(); },
+                right: function () { if (Navigator.canmove('right')) Navigator.move('right'); },
+                left: function () { if (Navigator.canmove('left')) Navigator.move('left'); else Lampa.Controller.toggle('menu'); },
+                back: function () { Lampa.Activity.backward(); }
+            });
+            Lampa.Controller.add('sport_list', {
+                toggle: function () { zone = 'sport_list'; Lampa.Controller.collectionSet(html.find('.sprt__scr')); Lampa.Controller.collectionFocus(lastCard || false, html.find('.sprt__scr')); },
+                up: function () { if (Navigator.canmove('up')) Navigator.move('up'); else toMenu(); },
+                down: function () { if (Navigator.canmove('down')) Navigator.move('down'); },
+                right: function () { if (Navigator.canmove('right')) Navigator.move('right'); },
+                left: function () { if (Navigator.canmove('left')) Navigator.move('left'); else Lampa.Controller.toggle('menu'); },
+                back: function () { toMenu(); }
+            });
+            // боковое меню Лампы и закрытые окна возвращают управление в 'content'
+            Lampa.Controller.add('content', {
+                toggle: function () { zone === 'sport_list' && html.find('.sprt__scr .selector').length ? toList() : toMenu(); },
+                left: function () { Lampa.Controller.toggle('menu'); },
+                back: function () { Lampa.Activity.backward(); }
+            });
+            if (!inited) {
+                inited = true;
+                buildMenu();
+                if (!cfg.leagues.length) { this.activity.loader(false); startSetup(true); }
+                else { this.activity.loader(true); load(false).then(function () { self.activity.loader(false); }, function () { self.activity.loader(false); }); toMenu(); }
+            } else Lampa.Controller.toggle(zone);
+            // живые счёт и статус обновляем раз в минуту, пока экран открыт
+            clearInterval(timer);
+            timer = setInterval(function () { if (view !== 'setup' && view !== 'tables' && cfg.leagues.length && !Lampa.Player.opened()) load(false, true); }, 60000);
+        };
+
+        this.pause = function () { clearInterval(timer); };
+        this.stop = function () { clearInterval(timer); };
+        this.destroy = function () { clearInterval(timer); loadSeq++; setupSeq++; $(window).off('resize', fit); menuScroll.destroy(); listScroll.destroy(); html.remove(); };
+    }
+
+    var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.8 2.8-1.4 4.4H9.6l-1.4-4.4z"/><path d="M12 3v4.5M15.8 10.3L20 9M14.4 14.7l2.6 3.5M9.6 14.7l-2.6 3.5M8.2 10.3L4 9"/></svg>';
+
+    function add() {
+        $('head').append('<style>' + CSS + '</style>');
+        Lampa.Component.add('fusion_sport', Comp);
+        var item = $('<li class="menu__item selector"><div class="menu__ico">' + ICON + '</div><div class="menu__text">' + NAME + '</div></li>');
+        item.on('hover:enter', function () { Lampa.Activity.push({ url: '', title: NAME, component: 'fusion_sport', page: 1 }); });
+        $('.menu .menu__list').eq(0).append(item);
+    }
+
+    if (window.appready) add();
+    else Lampa.Listener.follow('app', function (e) { if (e.type == 'ready') add(); });
+})();
 // Интерфейс IPTV-плагина для Лампы. Использует IptvCore и IptvQR (собираются в один файл через build.sh).
 (function () {
     if (window.iptv_lite_ready || typeof Lampa === 'undefined') return;
@@ -3756,6 +5002,32 @@ window.IptvPlayer = (function () {
             });
         });
     }
+
+    // Доступ для спорт-центра: каналы и телепрограмма пользовательского плейлиста, воспроизведение
+    var readyP = null;
+    window.FusionIptv = {
+        configured: function () { return !!Lampa.Storage.get(K.url, ''); },
+        // плейлист и EPG загружаются, даже если экран IPTV ещё не открывали
+        ready: function () {
+            if (S.raw && S.raw.length && S.epgUpdated) return Promise.resolve();
+            if (!readyP) {
+                readyP = (S.epgUpdated ? Promise.resolve() : loadEpgCache()).then(function () { return S.raw && S.raw.length ? null : loadPlaylist(); })
+                    .then(function () { readyP = null; }, function (e) { readyP = null; throw e; });
+            }
+            return readyP;
+        },
+        channels: function () { return S.channels; },
+        programs: function (ch) { return (ch.id && S.epg[ch.id]) || []; },
+        // передача p (из programs) на канале ch: идущую и будущую открывает в эфире, прошедшую — из архива, если он есть
+        watch: function (ch, p) {
+            if (p && p[1] <= now()) {
+                var pl = pastPrograms(ch), i = pl.indexOf(p);
+                if (i >= 0) return playArchive(ch, pl, i);
+                return Lampa.Noty.show('Архив для этой передачи недоступен');
+            }
+            playLive(ch, S.channels);
+        }
+    };
 
     function add() {
         addSettings();
