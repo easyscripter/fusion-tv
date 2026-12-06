@@ -162,7 +162,8 @@
         var finished = /finish|end|final/i.test(key) || +e.period === -1;
         var postponed = /postpon|cancel|move/i.test(key);
         var pre = /not_yet|schedul|announc|wait/i.test(key);
-        var state = finished ? 'post' : postponed || pre ? 'pre' : nowSec >= start ? 'in' : 'pre';
+        // неизвестный статус давно начавшейся игры считаем завершённой: иначе она осталась бы «LIVE» навсегда
+        var state = finished ? 'post' : postponed || pre ? 'pre' : nowSec > start + 4 * 3600 ? 'post' : nowSec >= start ? 'in' : 'pre';
         var label = postponed ? (/cancel/i.test(key) ? 'Отменён' : 'Перенесён') : state === 'post' ? 'Завершён' + (e.scores && e.scores.bullitt ? ' · по буллитам' : e.scores && e.scores.overtime ? ' · в овертайме' : '') : state === 'in' ? 'LIVE' + (+e.period > 0 ? ' · ' + e.period + ' пер.' : '') : '';
         function side(t, n) { return { id: String(t.id || ''), name: t.name || '', logo: safeImg(t.image), score: sc && state !== 'pre' ? sc[n] : '' }; }
         return {
@@ -179,9 +180,12 @@
         if (!force && c && nowSec - c.t < ttl) return Promise.resolve(c.v);
         return fn().then(function (v) { cache[key] = { t: nowSec, v: v }; return v; });
     }
+    // ответ из кэша: очереди с паузой между запросами не ждут, если сети не касались
+    function hit(key, ttl, force, nowSec) { var c = cache[key]; return !force && !!c && nowSec - c.t < ttl; }
     function clearCache() { cache = {}; }
 
     // очередь с ограничением параллельности; сбой одной задачи не останавливает остальные
+    // task.cached() == true — ответ придёт из кэша, паузу gap после него не держим; после последней задачи пауза тоже не нужна
     function pool(tasks, n, gap, wait) {
         var res = new Array(tasks.length), i = 0, active = 0;
         return new Promise(function (done) {
@@ -189,9 +193,10 @@
             function next() {
                 while (active < n && i < tasks.length) {
                     (function (k) {
+                        var free = tasks[k].cached && tasks[k].cached();
                         active++;
                         tasks[k]().then(function (v) { res[k] = { ok: true, v: v }; }, function (e) { res[k] = { ok: false, e: e }; })
-                            .then(function () { return gap ? wait(gap) : null; })
+                            .then(function () { return gap && !free && i < tasks.length ? wait(gap) : null; })
                             .then(function () { active--; if (i >= tasks.length && !active) done(res); else next(); });
                     })(i++);
                 }
@@ -248,13 +253,20 @@
             } else if (lg.src === 'e') {
                 for (var d = -back; d <= fwd; d++) (function (off) { espnTasks.push(function () { return espnDay(deps, lg, nowSec + off * DAY, opts.force, nowSec); }); })(d);
             } else {
-                tsdbTasks.push(function () { return tsdbList(deps, lg, 'past', opts.force, nowSec); });
-                tsdbTasks.push(function () { return tsdbList(deps, lg, 'next', opts.force, nowSec); });
+                ['past', 'next'].forEach(function (kind) {
+                    var t = function () { return tsdbList(deps, lg, kind, opts.force, nowSec); };
+                    t.cached = function () { return hit('t|' + lg.ref + '|' + kind, 600, opts.force, nowSec); };
+                    tsdbTasks.push(t);
+                });
             }
         });
         var gap = opts.tsdbGap === undefined ? 2200 : opts.tsdbGap;
-        return Promise.all([pool(espnTasks, 6, 0, deps.wait), pool(tsdbTasks, 1, gap, deps.wait)]).then(function (r) {
-            var all = r[0].concat(r[1]), seen = {}, events = [], failed = 0;
+        var espnP = pool(espnTasks, 6, 0, deps.wait), tsdbP = pool(tsdbTasks, 1, gap, deps.wait);
+        // ESPN и КХЛ отдаём сразу (opts.partial), не дожидаясь медленной очереди TheSportsDB
+        if (opts.partial && tsdbTasks.length) espnP.then(function (r0) { opts.partial(build(r0)); });
+        return Promise.all([espnP, tsdbP]).then(function (r) { return build(r[0].concat(r[1])); });
+        function build(all) {
+            var seen = {}, events = [], failed = 0;
             all.forEach(function (x) {
                 if (!x.ok) return failed++;
                 x.v.slice().sort(function (a, b) { return (b.prio || 0) - (a.prio || 0); }).forEach(function (ev) {
@@ -267,7 +279,7 @@
             });
             events.sort(function (a, b) { return a.start - b.start || (a.name < b.name ? -1 : 1); });
             return { events: events, failed: failed, total: all.length };
-        });
+        }
     }
 
     // команды лиги для выбора любимой
@@ -393,15 +405,17 @@
     // TheSportsDB знает сезон строкой: «2026-2027» у сезонов через новый год и «2026» у календарных лиг; перебираем варианты
     function tsdbTable(deps, lg, nowSec) {
         var d = new Date(nowSec * 1000), y = d.getFullYear(), split = d.getMonth() >= 5 ? y + '-' + (y + 1) : (y - 1) + '-' + y;
-        var cands = [split, String(y), String(y - 1)], i = 0;
+        var cands = [split, String(y), String(y - 1)], i = 0, answered = false, lastErr = null;
+        var pause = function () { return deps.wait ? deps.wait(2200) : Promise.resolve(); };
         function next() {
-            if (i >= cands.length) return Promise.resolve(null);
+            // ошибка одного сезона (лимит запросов, таймаут) не отменяет остальные; отказ только если не ответил ни один
+            if (i >= cands.length) return answered ? Promise.resolve(null) : Promise.reject(lastErr || new Error('Таблица недоступна'));
             var season = cands[i++];
             return deps.get(TSDB + 'lookuptable.php?l=' + lg.ref + '&s=' + season).then(function (j) {
+                answered = true;
                 var t = parseTsdbTable(j);
-                if (t) return t;
-                return (deps.wait ? deps.wait(2200) : Promise.resolve()).then(next);
-            });
+                return t || pause().then(next);
+            }, function (e) { lastErr = e; return pause().then(next); });
         }
         return next();
     }
@@ -578,6 +592,7 @@
     // Возвращает { byEvent: { id события: [{ ch, prog }] }, sport: [каналы спортивной тематики] }
     function findBroadcasts(events, channels, progsOf, nowSec) {
         var byEvent = {}, sport = [];
+        textCache = {}; // кэш разбора текстов живёт только в пределах одного поиска, иначе растёт за сессию
         var list = events.filter(function (e) { return !e.tour && e.home && e.away; }).map(function (e) { var loose = /^e:soccer[/]rus[.]1$|^t:/.test(e.lg); return { e: e, a: teamMatcher(e.home.name, loose), b: teamMatcher(e.away.name, loose), out: [] }; });
         channels.forEach(function (ch) {
             if (SPORT_CH.test(ch.name + ' ' + (ch.group || '')) && !NOT_SPORT.test(ch.name + ' ' + (ch.group || ''))) sport.push(ch);

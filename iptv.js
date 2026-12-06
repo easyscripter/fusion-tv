@@ -3151,7 +3151,8 @@ window.IptvPlayer = (function () {
         var finished = /finish|end|final/i.test(key) || +e.period === -1;
         var postponed = /postpon|cancel|move/i.test(key);
         var pre = /not_yet|schedul|announc|wait/i.test(key);
-        var state = finished ? 'post' : postponed || pre ? 'pre' : nowSec >= start ? 'in' : 'pre';
+        // неизвестный статус давно начавшейся игры считаем завершённой: иначе она осталась бы «LIVE» навсегда
+        var state = finished ? 'post' : postponed || pre ? 'pre' : nowSec > start + 4 * 3600 ? 'post' : nowSec >= start ? 'in' : 'pre';
         var label = postponed ? (/cancel/i.test(key) ? 'Отменён' : 'Перенесён') : state === 'post' ? 'Завершён' + (e.scores && e.scores.bullitt ? ' · по буллитам' : e.scores && e.scores.overtime ? ' · в овертайме' : '') : state === 'in' ? 'LIVE' + (+e.period > 0 ? ' · ' + e.period + ' пер.' : '') : '';
         function side(t, n) { return { id: String(t.id || ''), name: t.name || '', logo: safeImg(t.image), score: sc && state !== 'pre' ? sc[n] : '' }; }
         return {
@@ -3168,9 +3169,12 @@ window.IptvPlayer = (function () {
         if (!force && c && nowSec - c.t < ttl) return Promise.resolve(c.v);
         return fn().then(function (v) { cache[key] = { t: nowSec, v: v }; return v; });
     }
+    // ответ из кэша: очереди с паузой между запросами не ждут, если сети не касались
+    function hit(key, ttl, force, nowSec) { var c = cache[key]; return !force && !!c && nowSec - c.t < ttl; }
     function clearCache() { cache = {}; }
 
     // очередь с ограничением параллельности; сбой одной задачи не останавливает остальные
+    // task.cached() == true — ответ придёт из кэша, паузу gap после него не держим; после последней задачи пауза тоже не нужна
     function pool(tasks, n, gap, wait) {
         var res = new Array(tasks.length), i = 0, active = 0;
         return new Promise(function (done) {
@@ -3178,9 +3182,10 @@ window.IptvPlayer = (function () {
             function next() {
                 while (active < n && i < tasks.length) {
                     (function (k) {
+                        var free = tasks[k].cached && tasks[k].cached();
                         active++;
                         tasks[k]().then(function (v) { res[k] = { ok: true, v: v }; }, function (e) { res[k] = { ok: false, e: e }; })
-                            .then(function () { return gap ? wait(gap) : null; })
+                            .then(function () { return gap && !free && i < tasks.length ? wait(gap) : null; })
                             .then(function () { active--; if (i >= tasks.length && !active) done(res); else next(); });
                     })(i++);
                 }
@@ -3237,13 +3242,20 @@ window.IptvPlayer = (function () {
             } else if (lg.src === 'e') {
                 for (var d = -back; d <= fwd; d++) (function (off) { espnTasks.push(function () { return espnDay(deps, lg, nowSec + off * DAY, opts.force, nowSec); }); })(d);
             } else {
-                tsdbTasks.push(function () { return tsdbList(deps, lg, 'past', opts.force, nowSec); });
-                tsdbTasks.push(function () { return tsdbList(deps, lg, 'next', opts.force, nowSec); });
+                ['past', 'next'].forEach(function (kind) {
+                    var t = function () { return tsdbList(deps, lg, kind, opts.force, nowSec); };
+                    t.cached = function () { return hit('t|' + lg.ref + '|' + kind, 600, opts.force, nowSec); };
+                    tsdbTasks.push(t);
+                });
             }
         });
         var gap = opts.tsdbGap === undefined ? 2200 : opts.tsdbGap;
-        return Promise.all([pool(espnTasks, 6, 0, deps.wait), pool(tsdbTasks, 1, gap, deps.wait)]).then(function (r) {
-            var all = r[0].concat(r[1]), seen = {}, events = [], failed = 0;
+        var espnP = pool(espnTasks, 6, 0, deps.wait), tsdbP = pool(tsdbTasks, 1, gap, deps.wait);
+        // ESPN и КХЛ отдаём сразу (opts.partial), не дожидаясь медленной очереди TheSportsDB
+        if (opts.partial && tsdbTasks.length) espnP.then(function (r0) { opts.partial(build(r0)); });
+        return Promise.all([espnP, tsdbP]).then(function (r) { return build(r[0].concat(r[1])); });
+        function build(all) {
+            var seen = {}, events = [], failed = 0;
             all.forEach(function (x) {
                 if (!x.ok) return failed++;
                 x.v.slice().sort(function (a, b) { return (b.prio || 0) - (a.prio || 0); }).forEach(function (ev) {
@@ -3256,7 +3268,7 @@ window.IptvPlayer = (function () {
             });
             events.sort(function (a, b) { return a.start - b.start || (a.name < b.name ? -1 : 1); });
             return { events: events, failed: failed, total: all.length };
-        });
+        }
     }
 
     // команды лиги для выбора любимой
@@ -3382,15 +3394,17 @@ window.IptvPlayer = (function () {
     // TheSportsDB знает сезон строкой: «2026-2027» у сезонов через новый год и «2026» у календарных лиг; перебираем варианты
     function tsdbTable(deps, lg, nowSec) {
         var d = new Date(nowSec * 1000), y = d.getFullYear(), split = d.getMonth() >= 5 ? y + '-' + (y + 1) : (y - 1) + '-' + y;
-        var cands = [split, String(y), String(y - 1)], i = 0;
+        var cands = [split, String(y), String(y - 1)], i = 0, answered = false, lastErr = null;
+        var pause = function () { return deps.wait ? deps.wait(2200) : Promise.resolve(); };
         function next() {
-            if (i >= cands.length) return Promise.resolve(null);
+            // ошибка одного сезона (лимит запросов, таймаут) не отменяет остальные; отказ только если не ответил ни один
+            if (i >= cands.length) return answered ? Promise.resolve(null) : Promise.reject(lastErr || new Error('Таблица недоступна'));
             var season = cands[i++];
             return deps.get(TSDB + 'lookuptable.php?l=' + lg.ref + '&s=' + season).then(function (j) {
+                answered = true;
                 var t = parseTsdbTable(j);
-                if (t) return t;
-                return (deps.wait ? deps.wait(2200) : Promise.resolve()).then(next);
-            });
+                return t || pause().then(next);
+            }, function (e) { lastErr = e; return pause().then(next); });
         }
         return next();
     }
@@ -3567,6 +3581,7 @@ window.IptvPlayer = (function () {
     // Возвращает { byEvent: { id события: [{ ch, prog }] }, sport: [каналы спортивной тематики] }
     function findBroadcasts(events, channels, progsOf, nowSec) {
         var byEvent = {}, sport = [];
+        textCache = {}; // кэш разбора текстов живёт только в пределах одного поиска, иначе растёт за сессию
         var list = events.filter(function (e) { return !e.tour && e.home && e.away; }).map(function (e) { var loose = /^e:soccer[/]rus[.]1$|^t:/.test(e.lg); return { e: e, a: teamMatcher(e.home.name, loose), b: teamMatcher(e.away.name, loose), out: [] }; });
         channels.forEach(function (ch) {
             if (SPORT_CH.test(ch.name + ' ' + (ch.group || '')) && !NOT_SPORT.test(ch.name + ' ' + (ch.group || ''))) sport.push(ch);
@@ -3745,6 +3760,9 @@ window.IptvPlayer = (function () {
                 if (ls.length > 1) ls.forEach(function (l) { list.push({ id: 'lg:' + l, name: SC.leagueInfo(l).name, n: pick('lg:' + l).length, sub: true }); });
             });
             list.push({ id: 'refresh', name: '⟳ Обновить', n: '' }, { id: 'setup', name: '⚙ Настроить', n: '' });
+            // перестройка заменяет все вкладки: запоминаем, на какой стоял курсор, и возвращаем его на новую
+            var keepId = null;
+            Object.keys(menuEls).forEach(function (id) { if (menuEls[id][0] === lastMenu) keepId = id; });
             menuScroll.clear(); menuScroll.reset(); menuEls = {};
             list.forEach(function (e) {
                 var el = $('<div class="sprt-cat selector"><div></div><span></span></div>').toggleClass('sub', !!e.sub);
@@ -3759,6 +3777,13 @@ window.IptvPlayer = (function () {
                 menuEls[e.id] = el; menuScroll.append(el);
             });
             markCat();
+            if (keepId && menuEls[keepId]) {
+                lastMenu = menuEls[keepId][0];
+                if (Lampa.Controller.enabled && Lampa.Controller.enabled().name === 'sport_menu') {
+                    Lampa.Controller.collectionSet(menuScroll.render());
+                    Lampa.Controller.collectionFocus(lastMenu, menuScroll.render());
+                }
+            }
         }
         function markCat() { Object.keys(menuEls).forEach(function (id) { menuEls[id].toggleClass('active', id === view); }); }
 
@@ -3948,7 +3973,13 @@ window.IptvPlayer = (function () {
             finishRender();
             var tables = {};
             // сначала выбранная лига, остальные следом: источники с лимитом запросов (TheSportsDB) не должны задерживать показ
-            Promise.all(need.map(function (id) { return SC.loadTable(DEPS, id).then(function (t) { tables[id] = t; }, function () { tables[id] = undefined; }); })).then(function () {
+            // таблицы TheSportsDB (лимит запросов) идут по одной, остальные источники — параллельно
+            var tsdbChain = Promise.resolve();
+            Promise.all(need.map(function (id) {
+                var run = function () { return SC.loadTable(DEPS, id).then(function (t) { tables[id] = t; }, function () { tables[id] = undefined; }); };
+                if (SC.leagueInfo(id).src !== 't') return run();
+                return (tsdbChain = tsdbChain.then(run));
+            })).then(function () {
                 if (seq !== tblSeq || view !== 'tables') return;
                 drawTables(lgs, favLgs, tables);
             });
@@ -4047,18 +4078,22 @@ window.IptvPlayer = (function () {
             var seq = ++loadSeq;
             loading = true;
             if (!quiet && view !== 'setup' && view !== 'tables') { renderFeed(); finishRender(); }
-            return SC.loadLeagues(DEPS, ids, { force: !!force }).then(function (r) {
+            // ESPN и КХЛ показываем сразу (partial), медленная очередь TheSportsDB дополнит ленту позже
+            function apply(r, partial) {
                 if (seq !== loadSeq) return;
                 var s = r.events.map(function (e) { return e.id + e.state + e.status + (e.home ? e.home.score + ':' + e.away.score : ''); }).join('|') + '#' + r.failed;
                 var changed = s !== sig;
-                sig = s; events = r.events; failed = r.failed; total = r.total; updated = now(); loading = false;
+                sig = s; events = r.events; failed = r.failed; total = r.total; updated = now(); loading = !!partial;
                 if (view === 'tables') { buildMenu(); return; }
                 if (view === 'setup') return;
                 if (quiet && !changed) { scanBroadcast(); return; }
                 var idx = quiet ? focusIdx() : -1;
                 buildMenu(); renderFeed(idx >= 0 ? idx : undefined); finishRender();
                 scanBroadcast();
-            }).catch(function (e) { loading = false; if (seq === loadSeq && !quiet && view !== 'setup' && view !== 'tables') empty('Не удалось загрузить: ' + (e && e.message || e)); });
+            }
+            // при фоновом обновлении с готовой лентой частичный результат не показываем: без матчей TheSportsDB лента мигала бы
+            var usePartial = !quiet || !events.length;
+            return SC.loadLeagues(DEPS, ids, { force: !!force, partial: usePartial ? function (r) { apply(r, true); } : undefined }).then(function (r) { apply(r, false); }).catch(function (e) { loading = false; if (seq === loadSeq && !quiet && view !== 'setup' && view !== 'tables') empty('Не удалось загрузить: ' + (e && e.message || e)); });
         }
 
         // ---------- мастер настройки: вид спорта → лига → любимая команда ----------
@@ -5025,6 +5060,8 @@ window.IptvPlayer = (function () {
                 if (i >= 0) return playArchive(ch, pl, i);
                 return Lampa.Noty.show('Архив для этой передачи недоступен');
             }
+            // передача ещё не началась: открываем канал, но предупреждаем, что сейчас в эфире другое
+            if (p && p[0] > now()) Lampa.Noty.show('Передача начнётся в ' + hm(p[0]) + ', сейчас в эфире другая');
             playLive(ch, S.channels);
         }
     };

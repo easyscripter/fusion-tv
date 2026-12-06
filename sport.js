@@ -121,6 +121,9 @@
                 if (ls.length > 1) ls.forEach(function (l) { list.push({ id: 'lg:' + l, name: SC.leagueInfo(l).name, n: pick('lg:' + l).length, sub: true }); });
             });
             list.push({ id: 'refresh', name: '⟳ Обновить', n: '' }, { id: 'setup', name: '⚙ Настроить', n: '' });
+            // перестройка заменяет все вкладки: запоминаем, на какой стоял курсор, и возвращаем его на новую
+            var keepId = null;
+            Object.keys(menuEls).forEach(function (id) { if (menuEls[id][0] === lastMenu) keepId = id; });
             menuScroll.clear(); menuScroll.reset(); menuEls = {};
             list.forEach(function (e) {
                 var el = $('<div class="sprt-cat selector"><div></div><span></span></div>').toggleClass('sub', !!e.sub);
@@ -135,6 +138,13 @@
                 menuEls[e.id] = el; menuScroll.append(el);
             });
             markCat();
+            if (keepId && menuEls[keepId]) {
+                lastMenu = menuEls[keepId][0];
+                if (Lampa.Controller.enabled && Lampa.Controller.enabled().name === 'sport_menu') {
+                    Lampa.Controller.collectionSet(menuScroll.render());
+                    Lampa.Controller.collectionFocus(lastMenu, menuScroll.render());
+                }
+            }
         }
         function markCat() { Object.keys(menuEls).forEach(function (id) { menuEls[id].toggleClass('active', id === view); }); }
 
@@ -324,7 +334,13 @@
             finishRender();
             var tables = {};
             // сначала выбранная лига, остальные следом: источники с лимитом запросов (TheSportsDB) не должны задерживать показ
-            Promise.all(need.map(function (id) { return SC.loadTable(DEPS, id).then(function (t) { tables[id] = t; }, function () { tables[id] = undefined; }); })).then(function () {
+            // таблицы TheSportsDB (лимит запросов) идут по одной, остальные источники — параллельно
+            var tsdbChain = Promise.resolve();
+            Promise.all(need.map(function (id) {
+                var run = function () { return SC.loadTable(DEPS, id).then(function (t) { tables[id] = t; }, function () { tables[id] = undefined; }); };
+                if (SC.leagueInfo(id).src !== 't') return run();
+                return (tsdbChain = tsdbChain.then(run));
+            })).then(function () {
                 if (seq !== tblSeq || view !== 'tables') return;
                 drawTables(lgs, favLgs, tables);
             });
@@ -423,18 +439,22 @@
             var seq = ++loadSeq;
             loading = true;
             if (!quiet && view !== 'setup' && view !== 'tables') { renderFeed(); finishRender(); }
-            return SC.loadLeagues(DEPS, ids, { force: !!force }).then(function (r) {
+            // ESPN и КХЛ показываем сразу (partial), медленная очередь TheSportsDB дополнит ленту позже
+            function apply(r, partial) {
                 if (seq !== loadSeq) return;
                 var s = r.events.map(function (e) { return e.id + e.state + e.status + (e.home ? e.home.score + ':' + e.away.score : ''); }).join('|') + '#' + r.failed;
                 var changed = s !== sig;
-                sig = s; events = r.events; failed = r.failed; total = r.total; updated = now(); loading = false;
+                sig = s; events = r.events; failed = r.failed; total = r.total; updated = now(); loading = !!partial;
                 if (view === 'tables') { buildMenu(); return; }
                 if (view === 'setup') return;
                 if (quiet && !changed) { scanBroadcast(); return; }
                 var idx = quiet ? focusIdx() : -1;
                 buildMenu(); renderFeed(idx >= 0 ? idx : undefined); finishRender();
                 scanBroadcast();
-            }).catch(function (e) { loading = false; if (seq === loadSeq && !quiet && view !== 'setup' && view !== 'tables') empty('Не удалось загрузить: ' + (e && e.message || e)); });
+            }
+            // при фоновом обновлении с готовой лентой частичный результат не показываем: без матчей TheSportsDB лента мигала бы
+            var usePartial = !quiet || !events.length;
+            return SC.loadLeagues(DEPS, ids, { force: !!force, partial: usePartial ? function (r) { apply(r, true); } : undefined }).then(function (r) { apply(r, false); }).catch(function (e) { loading = false; if (seq === loadSeq && !quiet && view !== 'setup' && view !== 'tables') empty('Не удалось загрузить: ' + (e && e.message || e)); });
         }
 
         // ---------- мастер настройки: вид спорта → лига → любимая команда ----------
