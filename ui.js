@@ -105,7 +105,7 @@
     // ручное обновление: работает и при закрытом экране плагина, и при открытом (тогда экран перестраивается)
     var plBusy = false;
     function refreshPlaylist() {
-        if (plBusy) return Lampa.Noty.show('Плейлист уже обновляется');
+        if (plBusy) { Lampa.Noty.show('Плейлист уже обновляется'); return Promise.resolve(); }
         plBusy = true;
         Lampa.Noty.show('Плейлист: загрузка...');
         return loadPlaylist().then(function () {
@@ -157,7 +157,7 @@
             onBatch: function (b) {
                 b.forEach(function (p) {
                     var a = map[p.ch] || (map[p.ch] = []);
-                    if (a.length >= MAXCH) return;
+                    if (a.length >= MAXCH && !keep[p.ch]) return; // у избранного лимита нет: иначе длинный архив вытеснил бы эфир
                     // описание нужно только для ещё не прошедших передач, и только ближайших 12 часов у обычных каналов
                     var d = p.end <= t || (!keep[p.ch] && p.start > t + 12 * 3600) ? '' : p.desc.slice(0, 300);
                     a.push([p.start, p.end, p.title, d]);
@@ -386,7 +386,7 @@
                     el.children().first().prepend('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="display:inline-block!important;width:1.1em!important;height:1.1em!important;max-width:none!important;vertical-align:-.15em;margin-right:.45em"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>');
                 }
                 el.on('hover:focus', function () { lastMenu = el[0]; menuScroll.update(el); });
-                el.on('hover:enter', function () { e.id === 'search' ? search() : e.id === 'reload' ? refreshPlaylist() : showCat(e.id, true); });
+                el.on('hover:enter', function () { e.id === 'search' ? search() : e.id === 'reload' ? refreshPlaylist().then(function () { if (menuEls.reload) { lastMenu = menuEls.reload[0]; toMenu(); } }) : showCat(e.id, true); });
                 menuEls[e.id] = el;
                 menuScroll.append(el);
             });
@@ -645,7 +645,7 @@
                 var saved = Lampa.Storage.get(K.cat, 'fav');
                 cat = (saved === 'fav' && !favChannels().length) || (saved === 'recent' && !recentOn()) || (saved.indexOf('g:') === 0 && !S.channels.some(function (c) { return 'g:' + c.group === saved; })) ? 'all' : saved;
                 buildMenu(); showCat(cat, false);
-                if (autoOn() && Date.now() - S.epgUpdated > everyHours() * 3600000 && epgUrl()) setTimeout(updateEpg, 3000);
+                if (autoOn() && Date.now() - S.epgUpdated > everyHours() * 3600000 && epgUrl()) { clearTimeout(S.epgTimer); S.epgTimer = setTimeout(updateEpg, 3000); }
             }).catch(function (e) {
                 S.raw = []; S.channels = []; buildMenu(); showCat('all', false);
                 grid.empty().append($('<div class="iptvl-empty"></div>').text(e.message + '. Добавьте плейлист в Настройки → FusionTV.'));

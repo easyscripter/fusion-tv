@@ -159,6 +159,7 @@
             // старые WebView отдают ответ без потока: читаем целиком, но разбираем кусками
             if (!body || !body.getReader) {
                 if (gz) throw new Error('Этот браузер не умеет потоковое чтение: используйте EPG в .xml');
+                stop(); // таймаут зависшего потока тут неприменим: r.text() молчит, пока качает всё тело
                 return r.text().then(function (txt) {
                     var i = 0, STEP = 1 << 20;
                     return (function next() {

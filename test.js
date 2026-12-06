@@ -59,7 +59,7 @@ assert.strictEqual(C.xmltvTime('20261129153445 +0300'), C.xmltvTime('20261129123
     const mk = n => '<programme channel="a" start="2026120100' + String(n % 60).padStart(2, '0') + '00" stop="20261201230000"><title>t' + n + '</title></programme>';
     const bigXml = Array.from({ length: 50 }, (_, i) => mk(i)).join('');
     assert.strictEqual(await C.loadEpg('http://x/e.xml', { fetch: async () => ({ ok: true, text: async () => bigXml }), accept: () => true, onBatch() { } }), 50);
-    assert.strictEqual(await C.loadEpg('http://x/e.xml', { fetch: async () => ({ ok: true, body: new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(bigXml)); c.close(); } }) }), accept: () => true, max: 10, onBatch() { } }), 50 >= 10 ? 50 : 10);
+    assert.strictEqual(await C.loadEpg('http://x/e.xml', { fetch: async () => ({ ok: true, body: new ReadableStream({ start(c) { for (let i = 0; i < 50; i++) c.enqueue(new TextEncoder().encode(mk(i))); c.close(); } }) }), accept: () => true, max: 10, onBatch() { } }), 10);
     const hang = async () => ({ ok: true, body: new ReadableStream({ start() { } , cancel() { } }) });
     await assert.rejects(C.loadEpg('http://x/e.xml', { fetch: hang, accept: () => true, onBatch() { }, stallMs: 50 }), /не отвечает/);
 
