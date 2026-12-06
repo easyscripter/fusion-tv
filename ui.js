@@ -768,6 +768,34 @@
         });
     }
 
+    // Доступ для спорт-центра: каналы и телепрограмма пользовательского плейлиста, воспроизведение
+    var readyP = null;
+    window.FusionIptv = {
+        configured: function () { return !!Lampa.Storage.get(K.url, ''); },
+        // плейлист и EPG загружаются, даже если экран IPTV ещё не открывали
+        ready: function () {
+            if (S.raw && S.raw.length && S.epgUpdated) return Promise.resolve();
+            if (!readyP) {
+                readyP = (S.epgUpdated ? Promise.resolve() : loadEpgCache()).then(function () { return S.raw && S.raw.length ? null : loadPlaylist(); })
+                    .then(function () { readyP = null; }, function (e) { readyP = null; throw e; });
+            }
+            return readyP;
+        },
+        channels: function () { return S.channels; },
+        programs: function (ch) { return (ch.id && S.epg[ch.id]) || []; },
+        // передача p (из programs) на канале ch: идущую и будущую открывает в эфире, прошедшую — из архива, если он есть
+        watch: function (ch, p) {
+            if (p && p[1] <= now()) {
+                var pl = pastPrograms(ch), i = pl.indexOf(p);
+                if (i >= 0) return playArchive(ch, pl, i);
+                return Lampa.Noty.show('Архив для этой передачи недоступен');
+            }
+            // передача ещё не началась: открываем канал, но предупреждаем, что сейчас в эфире другое
+            if (p && p[0] > now()) Lampa.Noty.show('Передача начнётся в ' + hm(p[0]) + ', сейчас в эфире другая');
+            playLive(ch, S.channels);
+        }
+    };
+
     function add() {
         addSettings();
         $('head').append('<style>' + CSS + '</style>');
