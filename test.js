@@ -55,6 +55,14 @@ assert.strictEqual(C.xmltvTime('20261129153445 +0300'), C.xmltvTime('20261129123
     const endless = async () => ({ ok: true, body: new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('<programme x="' + 'a'.repeat(5 * 1024 * 1024))); c.close(); } }) });
     await assert.rejects(C.loadEpg('http://x/e.xml', { fetch: endless, accept: () => true, onBatch() { } }), /слишком большой/);
 
+    // ответ без потока (старый WebView), лимит передач и зависший поток
+    const mk = n => '<programme channel="a" start="2026120100' + String(n % 60).padStart(2, '0') + '00" stop="20261201230000"><title>t' + n + '</title></programme>';
+    const bigXml = Array.from({ length: 50 }, (_, i) => mk(i)).join('');
+    assert.strictEqual(await C.loadEpg('http://x/e.xml', { fetch: async () => ({ ok: true, text: async () => bigXml }), accept: () => true, onBatch() { } }), 50);
+    assert.strictEqual(await C.loadEpg('http://x/e.xml', { fetch: async () => ({ ok: true, body: new ReadableStream({ start(c) { for (let i = 0; i < 50; i++) c.enqueue(new TextEncoder().encode(mk(i))); c.close(); } }) }), accept: () => true, max: 10, onBatch() { } }), 10);
+    const hang = async () => ({ ok: true, body: new ReadableStream({ start() { } , cancel() { } }) });
+    await assert.rejects(C.loadEpg('http://x/e.xml', { fetch: hang, accept: () => true, onBatch() { }, stallMs: 50 }), /не отвечает/);
+
     // «=» внутри значения user-agent не теряется
     assert.strictEqual(C.parseM3U('#EXTM3U\n#EXTINF:0,A\nhttp://h/a|user-agent=Mozilla/5.0 (x=y)&referer=http://r/').channels[0].ua, 'Mozilla/5.0 (x=y)');
     console.log('synthetic ok');

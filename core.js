@@ -101,11 +101,21 @@
 
     var MAX_BUF = 4 * 1024 * 1024; // одна передача не бывает больше: защита от бесконечного потока без </programme>
 
-    // Потоковый разбор. opts: {fetch, accept(channelId, start, end), onBatch(arr), onProgress(bytes), signal}
+    // Потоковый разбор. opts: {fetch, accept(channelId, start, end), onBatch(arr), onProgress(bytes), signal, max, stallMs}
     // В onBatch попадают только принятые программы, поэтому память не растёт.
+    // Чтобы не вешать интерфейс и не убивать WebView на слабых ТВ: разбор нарезан по времени с отдачей управления,
+    // число принятых передач ограничено (opts.max), оборванный поток (opts.stallMs без данных) отменяется.
     function loadEpg(url, opts) {
         var f = opts.fetch || fetch;
-        var batch = [], buf = '', bytes = 0, total = 0;
+        var batch = [], buf = '', bytes = 0, total = 0, max = opts.max || 400000, stallMs = opts.stallMs || 60000;
+        var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null, stalled = false, timer = null, reader = null;
+
+        function stop() { clearTimeout(timer); }
+        function kick() {
+            clearTimeout(timer);
+            timer = setTimeout(function () { stalled = true; if (ctl) ctl.abort(); if (reader) try { reader.cancel(); } catch (e) { } }, stallMs);
+        }
+        function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }
 
         function take(chunk, last) {
             buf += chunk;
@@ -113,12 +123,15 @@
             while ((a = buf.indexOf('<programme ', pos)) >= 0 && (b = buf.indexOf('</programme>', a)) >= 0) {
                 var el = buf.slice(a, b);
                 pos = b + 12;
-                var h = attrs(el.slice(0, el.indexOf('>')));
-                var st = xmltvTime(h.start), en = xmltvTime(h.stop);
-                if (!opts.accept(h.channel, st, en)) continue;
-                var t = /<title[^>]*>([\s\S]*?)<\/title>/.exec(el), d = /<desc[^>]*>([\s\S]*?)<\/desc>/.exec(el);
-                batch.push({ ch: h.channel, start: st, end: en, title: unesc((t && t[1]) || ''), desc: unesc((d && d[1]) || '') });
-                total++;
+                try {
+                    var h = attrs(el.slice(0, el.indexOf('>')));
+                    if (!h.channel || (opts.channel && !opts.channel(h.channel))) continue;
+                    var st = xmltvTime(h.start), en = xmltvTime(h.stop);
+                    if (!st || !en || !opts.accept(h.channel, st, en)) continue;
+                    var t = /<title[^>]*>([\s\S]*?)<\/title>/.exec(el), d = /<desc[^>]*>([\s\S]*?)<\/desc>/.exec(el);
+                    batch.push({ ch: h.channel, start: st, end: en, title: unesc((t && t[1]) || ''), desc: unesc((d && d[1]) || '') });
+                    total++;
+                } catch (e) { /* битая передача не должна ронять весь разбор */ }
             }
             if (last) buf = '';
             else {
@@ -130,24 +143,51 @@
             if (batch.length >= 500 || (last && batch.length)) { opts.onBatch(batch); batch = []; }
         }
 
-        return f(url, { signal: opts.signal }).then(function (r) {
+        function fail(e) {
+            stop();
+            if (reader) try { reader.cancel(); } catch (x) { }
+            throw stalled ? new Error('EPG: сервер не отвечает') : e;
+        }
+
+        if (opts.signal && ctl) opts.signal.addEventListener('abort', function () { ctl.abort(); });
+        kick();
+        return f(url, { signal: ctl ? ctl.signal : opts.signal }).then(function (r) {
             if (!r.ok) throw new Error('HTTP ' + r.status);
+            var gz = /\.gz($|\?)/.test(url), dec = new TextDecoder(), slice = Date.now();
             var body = r.body;
-            if (/\.gz($|\?)/.test(url)) {
-                if (typeof DecompressionStream === 'undefined') throw new Error('Нет DecompressionStream');
-                body = body.pipeThrough(new DecompressionStream('gzip'));
+            if (gz && typeof DecompressionStream === 'undefined') throw new Error('Нет DecompressionStream: используйте EPG в .xml');
+            // старые WebView отдают ответ без потока: читаем целиком, но разбираем кусками
+            if (!body || !body.getReader) {
+                if (gz) throw new Error('Этот браузер не умеет потоковое чтение: используйте EPG в .xml');
+                stop(); // таймаут зависшего потока тут неприменим: r.text() молчит, пока качает всё тело
+                return r.text().then(function (txt) {
+                    var i = 0, STEP = 1 << 20;
+                    return (function next() {
+                        if (i >= txt.length) { take('', true); return total; }
+                        take(txt.slice(i, i += STEP), false);
+                        bytes = i; if (opts.onProgress) opts.onProgress(bytes);
+                        kick();
+                        return total >= max ? (take('', true), total) : tick().then(next);
+                    })();
+                });
             }
-            var reader = body.getReader(), dec = new TextDecoder();
+            if (gz) body = body.pipeThrough(new DecompressionStream('gzip'));
+            reader = body.getReader();
             return (function pump() {
                 return reader.read().then(function (x) {
+                    kick();
+                    if (stalled) throw new Error('stalled');
                     if (x.done) { take(dec.decode(), true); return total; }
                     bytes += x.value.length;
                     take(dec.decode(x.value, { stream: true }), false);
                     if (opts.onProgress) opts.onProgress(bytes);
+                    if (total >= max) { take('', true); try { reader.cancel(); } catch (e) { } return total; }
+                    // раз в ~30 мс отдаём управление, иначе поток данных заморозит интерфейс
+                    if (Date.now() - slice > 30) { slice = Date.now(); return tick().then(pump); }
                     return pump();
                 });
             })();
-        });
+        }).then(function (n) { stop(); return n; }, fail);
     }
 
     var api = { parseM3U: parseM3U, catchupUrl: catchupUrl, loadEpg: loadEpg, xmltvTime: xmltvTime, groupInfo: groupInfo };
