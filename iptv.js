@@ -4268,6 +4268,16 @@ window.IptvPlayer = (function () {
 
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.8 2.8-1.4 4.4H9.6l-1.4-4.4z"/><path d="M12 3v4.5M15.8 10.3L20 9M14.4 14.7l2.6 3.5M9.6 14.7l-2.6 3.5M8.2 10.3L4 9"/></svg>';
 
+    // диагностика для «О плагине»: на ТВ нет консоли, а Лампа прячет пункты меню по вхождению названия (menu_hide)
+    window.fusionSportStatus = function () {
+        var items = $('.menu .menu__item'), at = -1;
+        items.each(function (i) { if ($(this).find('.menu__text').text().trim() === NAME) at = i; });
+        var hidden = Lampa.Storage.get('menu_hide', '[]');
+        var by = (Array.isArray(hidden) ? hidden : []).filter(function (n) { return NAME.indexOf(n) >= 0; });
+        return (at < 0 ? 'пункта в меню нет' : 'пункт ' + (at + 1) + ' из ' + items.length + (items.eq(at).hasClass('hidden') ? ', скрыт' : ', виден')) +
+            (by.length ? '; в скрытых: ' + by.join(', ') : '');
+    };
+
     function add() {
         $('head').append('<style>' + CSS + '</style>');
         Lampa.Component.add('fusion_sport', Comp);
@@ -4287,7 +4297,7 @@ window.IptvPlayer = (function () {
     var C = window.IptvCore, QR = window.IptvQR;
     var DAY = 86400, PAGE = 48;
     var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult' };
-    var NAME = 'FusionTV', VERSION = '0.4', AUTHOR = 'easyscripter';
+    var NAME = 'FusionTV', VERSION = '0.5', AUTHOR = 'easyscripter';
     // страница отправки с телефона лежит рядом с плагином
     var SENDER = (function () { try { return document.currentScript.src.replace(/[^\/]*$/, '') + 'send.html'; } catch (e) { return ''; } })();
     var NTFY = 'https://ntfy.sh/';
@@ -5031,6 +5041,7 @@ window.IptvPlayer = (function () {
             }],
             ['about', 'О плагине', function (c) {
                 P(c, { type: 'static' }, { name: 'Версия' }, { onRender: label(function () { return 'Версия: ' + VERSION; }) });
+                P(c, { type: 'static' }, { name: 'Спорт-центр' }, { onRender: label(function () { return 'Спорт-центр: ' + (window.fusionSportStatus ? window.fusionSportStatus() : 'не загрузился'); }) });
                 P(c, { type: 'static' }, { name: 'Автор' }, { onRender: label(function () { return 'Сделано ' + AUTHOR; }) });
             }]
         ];

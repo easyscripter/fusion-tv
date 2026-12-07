@@ -6,7 +6,7 @@
     var C = window.IptvCore, QR = window.IptvQR;
     var DAY = 86400, PAGE = 48;
     var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult' };
-    var NAME = 'FusionTV', VERSION = '0.4', AUTHOR = 'easyscripter';
+    var NAME = 'FusionTV', VERSION = '0.5', AUTHOR = 'easyscripter';
     // страница отправки с телефона лежит рядом с плагином
     var SENDER = (function () { try { return document.currentScript.src.replace(/[^\/]*$/, '') + 'send.html'; } catch (e) { return ''; } })();
     var NTFY = 'https://ntfy.sh/';
@@ -750,6 +750,7 @@
             }],
             ['about', 'О плагине', function (c) {
                 P(c, { type: 'static' }, { name: 'Версия' }, { onRender: label(function () { return 'Версия: ' + VERSION; }) });
+                P(c, { type: 'static' }, { name: 'Спорт-центр' }, { onRender: label(function () { return 'Спорт-центр: ' + (window.fusionSportStatus ? window.fusionSportStatus() : 'не загрузился'); }) });
                 P(c, { type: 'static' }, { name: 'Автор' }, { onRender: label(function () { return 'Сделано ' + AUTHOR; }) });
             }]
         ];
