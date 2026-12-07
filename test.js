@@ -31,6 +31,21 @@ assert.strictEqual(C.catchupUrl({ url: 'u', catchup: null }, 1, 2), '');
 assert.strictEqual(C.xmltvTime('20261129123445 +0000'), Date.UTC(2026, 10, 29, 12, 34, 45) / 1000);
 assert.strictEqual(C.xmltvTime('20261129153445 +0300'), C.xmltvTime('20261129123445 +0000'));
 
+// --- статистика ---
+const mem = {}, sent = [];
+const stat = (kind, y, m, d, on = true) => {
+    sent.length = 0;
+    C.stat(kind, { on, date: new Date(y, m - 1, d, 12), get: (k, def) => k in mem ? mem[k] : def, set: (k, v) => { mem[k] = v; }, send: p => sent.push(p) });
+    return sent.slice();
+};
+assert.deepStrictEqual(stat('installed', 2026, 12, 7, false), []);
+assert.deepStrictEqual(mem, {});
+assert.deepStrictEqual(stat('installed', 2026, 12, 7), ['installed/day', 'installed/month']);
+assert.deepStrictEqual(stat('used', 2026, 12, 7), ['used/day', 'used/month']);
+assert.deepStrictEqual(stat('installed', 2026, 12, 7), []);
+assert.deepStrictEqual(stat('installed', 2026, 12, 8), ['installed/day']);
+assert.deepStrictEqual(stat('installed', 2027, 1, 8), ['installed/day', 'installed/month']);
+
 // --- XMLTV из синтетического потока: разрез посреди тега, фильтры по каналу и окну ---
 (async () => {
     const xml = '<tv><channel id="ch1"><display-name>Первый</display-name></channel>' +

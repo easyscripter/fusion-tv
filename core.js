@@ -219,7 +219,19 @@
         return out;
     }
 
-    var api = { diagnose: diagnose, parseM3U: parseM3U, catchupUrl: catchupUrl, loadEpg: loadEpg, xmltvTime: xmltvTime, groupInfo: groupInfo };
+    // Анонимная статистика: каждый сигнал не чаще раза в день и раза в месяц по местному времени.
+    function stat(kind, o) {
+        if (!o.on) return;
+        var month = o.date.getFullYear() + '-' + (o.date.getMonth() + 1);
+        [['day', 'd' + month + '-' + o.date.getDate()], ['month', 'm' + month]].forEach(function (p) {
+            var key = 'iptv_lite_stat_' + kind + '_' + p[0];
+            if (o.get(key, '') === p[1]) return;
+            o.set(key, p[1]);
+            o.send(kind + '/' + p[0]);
+        });
+    }
+
+    var api = { stat: stat, diagnose: diagnose, parseM3U: parseM3U, catchupUrl: catchupUrl, loadEpg: loadEpg, xmltvTime: xmltvTime, groupInfo: groupInfo };
     if (typeof module !== 'undefined') module.exports = api;
     else root.IptvCore = api;
 })(typeof window !== 'undefined' ? window : this);
