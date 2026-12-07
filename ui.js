@@ -371,9 +371,11 @@
         if (seen === 'v' + VERSION) return;
         Lampa.Storage.set(K.seen, 'v' + VERSION);
         if (seen || Lampa.Storage.get(K.url, '')) return showChangelog();
+        // после отмены ссылки нет: перезагрузка только снова покажет ту же ошибку
+        var reloadIfUrl = function () { if (Lampa.Storage.get(K.url, '')) reload(); };
         infoModal('Добро пожаловать в ' + NAME, WELCOME, [
-            ['Загрузить по QR', function () { qrFlow(function () { reload(); }); }],
-            ['Ввести ссылку', function () { editUrl(K.url, 'Ссылка на плейлист', reload); }],
+            ['Загрузить по QR', function () { qrFlow(reloadIfUrl); }],
+            ['Ввести ссылку', function () { editUrl(K.url, 'Ссылка на плейлист', reloadIfUrl); }],
             ['Позже']
         ]);
     }
