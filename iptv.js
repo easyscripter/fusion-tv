@@ -2398,6 +2398,17 @@ return qrcode; })();
         });
     }
 
+    // V8: подстрока держит в памяти всю строку, из которой вырезана, то есть весь сетевой кусок XMLTV.
+    // Без настоящей копии фильтр не экономит память, и WebView на ТВ и планшетах падает.
+    function own(s) { return JSON.parse(JSON.stringify(s)); }
+
+    // обрезка без половинки суррогатной пары (эмодзи на границе) в конце
+    function cut(s, n) {
+        if (s.length <= n) return s;
+        var c = s.charCodeAt(n - 1);
+        return s.slice(0, c >= 0xD800 && c <= 0xDBFF ? n - 1 : n);
+    }
+
     var MAX_BUF = 4 * 1024 * 1024; // одна передача не бывает больше: защита от бесконечного потока без </programme>
 
     // Потоковый разбор. opts: {fetch, accept(channelId, start, end), onBatch(arr), onProgress(bytes), signal, max, stallMs}
@@ -2428,7 +2439,7 @@ return qrcode; })();
                     var st = xmltvTime(h.start), en = xmltvTime(h.stop);
                     if (!st || !en || !opts.accept(h.channel, st, en)) continue;
                     var t = /<title[^>]*>([\s\S]*?)<\/title>/.exec(el), d = /<desc[^>]*>([\s\S]*?)<\/desc>/.exec(el);
-                    batch.push({ ch: h.channel, start: st, end: en, title: unesc((t && t[1]) || ''), desc: unesc((d && d[1]) || '') });
+                    batch.push({ ch: own(h.channel), start: st, end: en, title: own(cut(unesc((t && t[1]) || ''), 200)), desc: own(cut(unesc((d && d[1]) || ''), 300)) });
                     total++;
                 } catch (e) { /* битая передача не должна ронять весь разбор */ }
             }
@@ -4276,7 +4287,7 @@ window.IptvPlayer = (function () {
     var C = window.IptvCore, QR = window.IptvQR;
     var DAY = 86400, PAGE = 48;
     var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult' };
-    var NAME = 'FusionTV', VERSION = '0.3', AUTHOR = 'easyscripter';
+    var NAME = 'FusionTV', VERSION = '0.4', AUTHOR = 'easyscripter';
     // страница отправки с телефона лежит рядом с плагином
     var SENDER = (function () { try { return document.currentScript.src.replace(/[^\/]*$/, '') + 'send.html'; } catch (e) { return ''; } })();
     var NTFY = 'https://ntfy.sh/';
@@ -4429,7 +4440,7 @@ window.IptvPlayer = (function () {
                     var a = map[p.ch] || (map[p.ch] = []);
                     if (a.length >= MAXCH && !keep[p.ch]) return; // у избранного лимита нет: иначе длинный архив вытеснил бы эфир
                     // описание нужно только для ещё не прошедших передач, и только ближайших 12 часов у обычных каналов
-                    var d = p.end <= t || (!keep[p.ch] && p.start > t + 12 * 3600) ? '' : p.desc.slice(0, 300);
+                    var d = p.end <= t || (!keep[p.ch] && p.start > t + 12 * 3600) ? '' : p.desc;
                     a.push([p.start, p.end, p.title, d]);
                 });
             },

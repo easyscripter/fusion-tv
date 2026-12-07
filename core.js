@@ -99,6 +99,17 @@
         });
     }
 
+    // V8: подстрока держит в памяти всю строку, из которой вырезана, то есть весь сетевой кусок XMLTV.
+    // Без настоящей копии фильтр не экономит память, и WebView на ТВ и планшетах падает.
+    function own(s) { return JSON.parse(JSON.stringify(s)); }
+
+    // обрезка без половинки суррогатной пары (эмодзи на границе) в конце
+    function cut(s, n) {
+        if (s.length <= n) return s;
+        var c = s.charCodeAt(n - 1);
+        return s.slice(0, c >= 0xD800 && c <= 0xDBFF ? n - 1 : n);
+    }
+
     var MAX_BUF = 4 * 1024 * 1024; // одна передача не бывает больше: защита от бесконечного потока без </programme>
 
     // Потоковый разбор. opts: {fetch, accept(channelId, start, end), onBatch(arr), onProgress(bytes), signal, max, stallMs}
@@ -129,7 +140,7 @@
                     var st = xmltvTime(h.start), en = xmltvTime(h.stop);
                     if (!st || !en || !opts.accept(h.channel, st, en)) continue;
                     var t = /<title[^>]*>([\s\S]*?)<\/title>/.exec(el), d = /<desc[^>]*>([\s\S]*?)<\/desc>/.exec(el);
-                    batch.push({ ch: h.channel, start: st, end: en, title: unesc((t && t[1]) || ''), desc: unesc((d && d[1]) || '') });
+                    batch.push({ ch: own(h.channel), start: st, end: en, title: own(cut(unesc((t && t[1]) || ''), 200)), desc: own(cut(unesc((d && d[1]) || ''), 300)) });
                     total++;
                 } catch (e) { /* битая передача не должна ронять весь разбор */ }
             }

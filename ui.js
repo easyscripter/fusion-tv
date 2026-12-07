@@ -6,7 +6,7 @@
     var C = window.IptvCore, QR = window.IptvQR;
     var DAY = 86400, PAGE = 48;
     var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult' };
-    var NAME = 'FusionTV', VERSION = '0.3', AUTHOR = 'easyscripter';
+    var NAME = 'FusionTV', VERSION = '0.4', AUTHOR = 'easyscripter';
     // страница отправки с телефона лежит рядом с плагином
     var SENDER = (function () { try { return document.currentScript.src.replace(/[^\/]*$/, '') + 'send.html'; } catch (e) { return ''; } })();
     var NTFY = 'https://ntfy.sh/';
@@ -159,7 +159,7 @@
                     var a = map[p.ch] || (map[p.ch] = []);
                     if (a.length >= MAXCH && !keep[p.ch]) return; // у избранного лимита нет: иначе длинный архив вытеснил бы эфир
                     // описание нужно только для ещё не прошедших передач, и только ближайших 12 часов у обычных каналов
-                    var d = p.end <= t || (!keep[p.ch] && p.start > t + 12 * 3600) ? '' : p.desc.slice(0, 300);
+                    var d = p.end <= t || (!keep[p.ch] && p.start > t + 12 * 3600) ? '' : p.desc;
                     a.push([p.start, p.end, p.title, d]);
                 });
             },
