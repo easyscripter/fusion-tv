@@ -66,22 +66,12 @@ assert.strictEqual(C.xmltvTime('20261129153445 +0300'), C.xmltvTime('20261129123
     // «=» внутри значения user-agent не теряется
     assert.strictEqual(C.parseM3U('#EXTM3U\n#EXTINF:0,A\nhttp://h/a|user-agent=Mozilla/5.0 (x=y)&referer=http://r/').channels[0].ua, 'Mozilla/5.0 (x=y)');
 
-    // сохранённые строки не должны держать в памяти сетевые куски, из которых вырезаны
-    require('v8').setFlagsFromString('--expose-gc');
-    const gc = require('vm').runInNewContext('gc');
-    const wrap = (ch) => '<programme channel="' + ch + '" start="20261201000000" stop="20261201010000"><title>Длинное название передачи</title><desc>' + 'Описание. '.repeat(100) + '</desc></programme>';
-    const chunk = new TextEncoder().encode(wrap('a') + wrap('other').repeat(200));
-    let left = 100;
-    const big = new ReadableStream({ pull(c) { if (left--) c.enqueue(chunk.slice()); else c.close(); } });
-    const kept = [];
-    gc();
-    const before = process.memoryUsage().heapUsed;
-    await C.loadEpg('http://x/e.xml', { fetch: async () => ({ ok: true, body: big }), channel: id => id === 'a', accept: () => true, onBatch: x => kept.push(...x) });
-    gc();
-    const retained = (process.memoryUsage().heapUsed - before) / 1048576;
-    assert.strictEqual(kept.length, 100);
-    assert.strictEqual(kept[0].desc.length, 300);
-    assert.ok(retained < 5, 'EPG держит в памяти ' + retained.toFixed(1) + ' МБ');
+    // длинные название и описание обрезаются, эмодзи на границе не рвётся
+    const long = '<programme channel="a" start="20261201000000" stop="20261201010000"><title>' + 'т'.repeat(199) + '😀хвост</title><desc>' + 'о'.repeat(299) + '😀хвост</desc></programme>';
+    await C.loadEpg('http://x/e.xml', { fetch: async () => ({ ok: true, text: async () => long }), accept: () => true, onBatch: x => assert.deepStrictEqual([x[0].title, x[0].desc], ['т'.repeat(199), 'о'.repeat(299)]) });
+
+    // утечка памяти: отдельный процесс с --expose-gc
+    require('child_process').execFileSync(process.execPath, ['--expose-gc', require('path').join(__dirname, 'test-mem.js')], { stdio: 'inherit' });
     console.log('synthetic ok');
 
     // --- живые данные, если дана ссылка ---
