@@ -72,6 +72,17 @@ assert.strictEqual(C.xmltvTime('20261129153445 +0300'), C.xmltvTime('20261129123
 
     // утечка памяти: отдельный процесс с --expose-gc
     require('child_process').execFileSync(process.execPath, ['--expose-gc', require('path').join(__dirname, 'test-mem.js')], { stdio: 'inherit' });
+    // диагностика: пропавший пункт меню, незавершённый EPG, неподдерживаемые функции
+    const diag = x => new Map(C.diagnose(Object.assign({ menu: [], playlist: {}, epg: {}, missing: [], plugins: [] }, x)));
+    const bad = diag({ menu: [{ name: 'S', loaded: true, found: false }], playlist: { url: true, count: 5 }, epg: { unfinished: true }, missing: ['fetch'], plugins: ['a.js'] });
+    assert.strictEqual(bad.get('S'), 'пункта в меню нет');
+    assert.strictEqual(bad.get('Плейлист'), 'каналов: 5');
+    assert.match(bad.get('Телепрограмма'), /не завершилась/);
+    assert.strictEqual(bad.get('Устройство'), 'не поддерживает: fetch');
+    assert.strictEqual(bad.get('Другие расширения'), 'a.js');
+    assert.ok(bad.has('Совет'));
+    assert.ok(!diag({ menu: [{ name: 'S', loaded: true, found: true }] }).has('Совет'));
+    assert.strictEqual(C.diagnose({ menu: [{}, {}], playlist: {}, epg: {}, missing: [], plugins: [] }).length, 6);
     console.log('synthetic ok');
 
     // --- живые данные, если дана ссылка ---

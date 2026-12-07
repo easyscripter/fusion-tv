@@ -201,7 +201,25 @@
         }).then(function (n) { stop(); return n; }, fail);
     }
 
-    var api = { parseM3U: parseM3U, catchupUrl: catchupUrl, loadEpg: loadEpg, xmltvTime: xmltvTime, groupInfo: groupInfo };
+    // Диагностика для «О плагине»: на ТВ нет консоли. info собирает интерфейс, результат — строки [что, состояние].
+    // info: {menu: [{name, loaded, found, hidden}], playlist: {url, count, error}, epg: {updated, channels, error, unfinished, busy}, missing: [], plugins: []}
+    function diagnose(info) {
+        var out = [], lost = false;
+        info.menu.forEach(function (m) {
+            if (m.loaded && (!m.found || m.hidden)) lost = true;
+            out.push([m.name, !m.loaded ? 'не загрузился' : !m.found ? 'пункта в меню нет' : m.hidden ? 'пункт меню скрыт' : 'в порядке']);
+        });
+        var p = info.playlist, e = info.epg;
+        out.push(['Плейлист', !p.url ? 'ссылка не задана' : p.error ? p.error : p.count ? 'каналов: ' + p.count : 'ещё не загружался']);
+        out.push(['Телепрограмма', e.busy ? 'загружается' : e.unfinished ? 'прошлая загрузка не завершилась (Lampa закрылась или упала)' :
+            e.error ? e.error : e.updated ? 'обновлена ' + e.updated + ', каналов: ' + e.channels : 'не загружена']);
+        out.push(['Устройство', info.missing.length ? 'не поддерживает: ' + info.missing.join(', ') : 'всё нужное есть']);
+        out.push(['Другие расширения', info.plugins.length ? info.plugins.join(', ') : 'нет']);
+        if (lost) out.push(['Совет', 'пункт меню может убирать другое расширение: отключайте их по одному и перезапускайте Lampa']);
+        return out;
+    }
+
+    var api = { diagnose: diagnose, parseM3U: parseM3U, catchupUrl: catchupUrl, loadEpg: loadEpg, xmltvTime: xmltvTime, groupInfo: groupInfo };
     if (typeof module !== 'undefined') module.exports = api;
     else root.IptvCore = api;
 })(typeof window !== 'undefined' ? window : this);

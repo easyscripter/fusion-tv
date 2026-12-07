@@ -5,8 +5,8 @@
 
     var C = window.IptvCore, QR = window.IptvQR;
     var DAY = 86400, PAGE = 48;
-    var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult' };
-    var NAME = 'FusionTV', VERSION = '0.5', AUTHOR = 'easyscripter';
+    var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult', epgRun: 'iptv_lite_epg_run' };
+    var NAME = 'FusionTV', VERSION = '0.6', AUTHOR = 'easyscripter';
     // страница отправки с телефона лежит рядом с плагином
     var SENDER = (function () { try { return document.currentScript.src.replace(/[^\/]*$/, '') + 'send.html'; } catch (e) { return ''; } })();
     var NTFY = 'https://ntfy.sh/';
@@ -125,9 +125,9 @@
             var p = C.parseM3U(String(txt));
             if (!p.channels.length) throw new Error('В плейлисте нет каналов');
             S.raw = p.channels; applyFilters();
-            S.epgUrl = p.epg; S.plUpdated = Date.now();
+            S.epgUrl = p.epg; S.plUpdated = Date.now(); S.plError = '';
             return p;
-        });
+        }).catch(function (e) { S.plError = String(e && e.message || e); throw e; });
     }
 
     // ---------- EPG ----------
@@ -138,7 +138,8 @@
         if (S.busy) return Lampa.Noty.show('EPG уже обновляется');
         if (!url) return Lampa.Noty.show('Нет ссылки на EPG');
         if (typeof window.fetch !== 'function') return Lampa.Noty.show('EPG: браузер не поддерживает fetch');
-        S.busy = true;
+        S.busy = true; S.epgError = '';
+        Lampa.Storage.set(K.epgRun, Date.now());
         // избранное и недавние: весь архив; остальные: сутки назад и двое суток вперёд (после суточного автообновления остаётся запас).
         // Словари без прототипа: id канала вроде «constructor» или «__proto__» иначе ломает разбор.
         var keep = Object.create(null), favs = Object.create(null), known = Object.create(null);
@@ -182,8 +183,9 @@
             return kv('readwrite', function (s) { return s.put({ updated: S.epgUpdated, map: map }, 'epg'); }).catch(function () { });
         }).catch(function (e) {
             map = null;
-            Lampa.Noty.show('EPG: ' + esc(String(e && e.message || e).replace(/^EPG:\s*/, '')));
-        }).then(function () { S.busy = false; });
+            S.epgError = String(e && e.message || e).replace(/^EPG:\s*/, '');
+            Lampa.Noty.show('EPG: ' + esc(S.epgError));
+        }).then(function () { S.busy = false; Lampa.Storage.set(K.epgRun, 0); });
     }
 
     // реальные границы загруженного EPG: дальше них таймлайн листать незачем, там пусто
@@ -328,7 +330,8 @@
         '.iptvl-pr.past{opacity:.6}.iptvl-pr.now{background:rgba(59,130,246,.45)}.iptvl-pr.focus{background:#fff;color:#000;opacity:1}' +
         '.iptvl-pr__t{font-size:.8em;opacity:.7}.iptvl-pr__n{overflow:hidden;text-overflow:ellipsis}' +
         '.iptvl-now{position:absolute;top:0;bottom:0;width:2px;background:#ef4444;z-index:2;pointer-events:none}' +
-        '.iptvl-empty{padding:2em;opacity:.7;line-height:1.5}';
+        '.iptvl-empty{padding:2em;opacity:.7;line-height:1.5}' +
+        '.iptvl-diag{padding:.5em .7em;border-radius:.4em;line-height:1.4}.iptvl-diag.focus{background:#fff;color:#000}';
 
     function Comp() {
         var html = $('<div class="iptvl"><div class="iptvl__menu"></div><div class="iptvl__list"><div class="iptvl-head"></div><div class="iptvl__scr"></div></div></div>');
@@ -712,6 +715,49 @@
 
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 21h6M12 17v4"/><path d="M10.5 8.5v5l4-2.5z" fill="currentColor"/></svg>';
 
+    function menuState(name, loaded) {
+        var item = $('.menu .menu__item').filter(function () { return $(this).find('.menu__text').text().trim() === name; });
+        return { name: name, loaded: loaded, found: item.length > 0, hidden: item.hasClass('hidden') };
+    }
+    // имя файла расширения без параметров: в них бывают токены
+    function pluginNames() {
+        var list = Lampa.Storage.get('plugins', '[]');
+        return (Array.isArray(list) ? list : []).filter(function (p) { return p && p.url && p.status !== 0; })
+            .map(function (p) { return p.name || String(p.url).split(/[?#]/)[0].replace(/\/+$/, '').split('/').pop(); });
+    }
+    function diagnostics() {
+        var missing = [];
+        if (typeof window.fetch !== 'function') missing.push('fetch');
+        if (typeof window.ReadableStream === 'undefined') missing.push('потоковое чтение (большой EPG может уронить Lampa)');
+        if (typeof window.DecompressionStream === 'undefined') missing.push('распаковку .gz');
+        if (!window.indexedDB) missing.push('IndexedDB (EPG не сохраняется)');
+        return C.diagnose({
+            menu: [menuState(NAME, true), menuState('Fusion TV - Спорт-центр', !!window.fusion_sport_ready)],
+            playlist: { url: !!Lampa.Storage.get(K.url, ''), count: (S.raw || []).length, error: S.plError },
+            epg: { busy: S.busy, unfinished: !!+Lampa.Storage.get(K.epgRun, 0), error: S.epgError, channels: Object.keys(S.epg).length,
+                updated: S.epgUpdated ? dm(S.epgUpdated / 1000) + ' ' + hm(S.epgUpdated / 1000) : '' },
+            missing: missing, plugins: pluginNames()
+        });
+    }
+
+    // сначала заново грузим плейлист (так видна его текущая ошибка), потом открываем окно с итогами
+    var diagBusy = false;
+    function runDiagnostics() {
+        if (diagBusy) return;
+        diagBusy = true;
+        Lampa.Noty.show('Диагностика...');
+        loadPlaylist().catch(function () { }).then(function () {
+            diagBusy = false;
+            var box = $('<div></div>');
+            diagnostics().forEach(function (row) {
+                // selector: чтобы длинный список листался пультом
+                box.append($('<div class="iptvl-diag selector"></div>').append($('<b></b>').text(row[0] + ': '), $('<span></span>').text(row[1])));
+            });
+            var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
+            Lampa.Modal.open({ title: 'Диагностика FusionTV ' + VERSION, html: box, size: 'medium', onBack: function () { Lampa.Modal.close(); if (prev) Lampa.Controller.toggle(prev); } });
+        });
+    }
+
     function addSettings() {
         var C0 = 'iptv_lite', api = Lampa.SettingsApi;
         if (!api) return;
@@ -750,8 +796,8 @@
             }],
             ['about', 'О плагине', function (c) {
                 P(c, { type: 'static' }, { name: 'Версия' }, { onRender: label(function () { return 'Версия: ' + VERSION; }) });
-                P(c, { type: 'static' }, { name: 'Спорт-центр' }, { onRender: label(function () { return 'Спорт-центр: ' + (window.fusionSportStatus ? window.fusionSportStatus() : 'не загрузился'); }) });
                 P(c, { type: 'static' }, { name: 'Автор' }, { onRender: label(function () { return 'Сделано ' + AUTHOR; }) });
+                P(c, { type: 'button' }, { name: 'Диагностика', description: 'Проверить, почему что-то не загружается' }, { onChange: runDiagnostics });
             }]
         ];
         // addComponent добавляет папку в общий список настроек Лампы: страницы разделов открываем только из FusionTV, поэтому их папки убираем
