@@ -2297,6 +2297,7 @@ var qrcode = function() {
     return qrcode;
 }));
 return qrcode; })();
+window.IptvChangelog = "# Что нового в FusionTV\n\nНовую версию добавляйте сверху: `## номер` и пункты списком через `- `.\nНомер верхнего раздела становится версией плагина. После правки запустите `./build.sh`.\n\n## 0.7\n- Группа в Telegram @fusion_iptv_plugin: вопросы и новости\n- При первом запуске подсказки: как добавить плейлист по QR-коду или ссылкой и где что находится\n- Окно «Что нового» показывается один раз после обновления, открыть его снова можно в «О плагине»\n\n## 0.6\n- «Диагностика» в разделе «О плагине»: показывает, почему что-то не загружается\n\n## 0.4\n- Лампа больше не падает при загрузке телепрограммы на ТВ и планшетах\n\n## 0.3\n- Спорт-центр: матчи, таблицы и поиск канала с трансляцией\n";
 // Ядро IPTV-плагина без привязки к Лампе: парсер M3U, ссылки архива, потоковый разбор XMLTV.
 // Работает и в браузере (window.IptvCore), и в node (module.exports).
 (function (root) {
@@ -4304,8 +4305,15 @@ window.IptvPlayer = (function () {
 
     var C = window.IptvCore, QR = window.IptvQR;
     var DAY = 86400, PAGE = 48;
-    var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult', epgRun: 'iptv_lite_epg_run' };
-    var NAME = 'FusionTV', VERSION = '0.6', AUTHOR = 'easyscripter';
+    var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult', epgRun: 'iptv_lite_epg_run', seen: 'iptv_lite_seen' };
+    // CHANGELOG.md встраивает build.sh: «## версия», под ней пункты «- текст»; новая версия сверху, окно «Что нового» покажется один раз после обновления
+    var CHANGELOG = [];
+    String(window.IptvChangelog || '').split('\n').forEach(function (l) {
+        var m = l.match(/^##\s+(\S+)/);
+        if (m) CHANGELOG.push([m[1], []]);
+        else if ((m = l.match(/^[-*]\s+(.+)/)) && CHANGELOG.length) CHANGELOG[CHANGELOG.length - 1][1].push(m[1].trim());
+    });
+    var NAME = 'FusionTV', VERSION = CHANGELOG.length ? CHANGELOG[0][0] : '?', AUTHOR = 'easyscripter', TG = 'fusion_iptv_plugin';
     // страница отправки с телефона лежит рядом с плагином
     var SENDER = (function () { try { return document.currentScript.src.replace(/[^\/]*$/, '') + 'send.html'; } catch (e) { return ''; } })();
     var NTFY = 'https://ntfy.sh/';
@@ -4605,6 +4613,73 @@ window.IptvPlayer = (function () {
         poll();
     }
 
+    // на ТВ ссылку открыть нечем, поэтому там только QR; на телефоне и компьютере есть ещё кнопка
+    function showTelegram() {
+        var link = 'https://t.me/' + TG;
+        var q = QR(0, 'M'); q.addData(link); q.make();
+        var box = $('<div style="text-align:center"></div>');
+        // ширина от высоты экрана: иначе Лампа растягивает SVG на всё окно и верх кода уезжает за край
+        box.append($('<div style="display:inline-block;width:32vh;background:#fff;padding:12px;border-radius:8px"></div>').html(q.createSvgTag({ margin: 0, scalable: true }).replace('<svg', '<svg style="display:block;height:auto"')));
+        box.append('<div style="margin-top:1em">Вопросы и новости о плагине. Наведите камеру телефона или найдите в Telegram</div>');
+        box.append($('<div style="margin-top:.5em;font-size:1.3em;font-weight:bold"></div>').text('@' + TG));
+        var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
+        var params = { title: 'Мы в Telegram', html: box, size: 'small', onBack: function () { Lampa.Modal.close(); if (prev) Lampa.Controller.toggle(prev); } };
+        var pf = Lampa.Platform;
+        // кнопка вне прокрутки: иначе фокус на ней увозит верх QR-кода за край окна
+        params.buttons_position = 'outside';
+        if (!(pf && pf.tv && pf.tv())) params.buttons = [{
+            name: 'Открыть Telegram',
+            onSelect: function () {
+                // в приложении под Android window.open не уводит из WebView
+                if (pf && pf.is && pf.is('android') && Lampa.Android && Lampa.Android.openBrowser) Lampa.Android.openBrowser(link);
+                else window.open(link, '_blank');
+            }
+        }];
+        Lampa.Modal.open(params);
+    }
+
+    // ---------- первый запуск и «Что нового» ----------
+    var WELCOME = [
+        ['1. Добавьте плейлист', 'Нужна ссылка M3U или M3U8 от вашего провайдера. Удобнее всего отправить её с телефона по QR-коду'],
+        ['2. Смотрите', 'Слева категории, справа телегид. Прошедшие передачи открываются из архива, если он есть у канала'],
+        ['3. Спорт-центр', 'Отдельный пункт бокового меню: матчи, таблицы и где смотреть'],
+        ['Настройки', 'Настройки → FusionTV. Вопросы и новости: Telegram @' + TG]
+    ];
+
+    function infoModal(title, rows, buttons) {
+        var box = $('<div></div>');
+        rows.forEach(function (row) {
+            // selector: чтобы длинный текст листался пультом
+            box.append($('<div class="iptvl-diag selector"></div>').append($('<b></b>').text(row[0]), $('<div></div>').text(row[1])));
+        });
+        var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
+        var close = function () { Lampa.Modal.close(); if (prev) Lampa.Controller.toggle(prev); };
+        var params = { title: title, html: box, size: 'medium', onBack: close };
+        if (buttons) params.buttons = buttons.map(function (b) { return { name: b[0], onSelect: function () { close(); if (b[1]) b[1](); } }; });
+        Lampa.Modal.open(params);
+    }
+
+    function showChangelog() {
+        var rows = CHANGELOG.map(function (v) { return ['Версия ' + v[0], '• ' + v[1].join('\n• ')]; });
+        infoModal('Что нового в ' + NAME, rows, [['Понятно']]);
+    }
+
+    // новому пользователю (нет плейлиста) — первые шаги, обновившемуся — список изменений; каждое один раз
+    function showIntro(reload) {
+        var seen = String(Lampa.Storage.get(K.seen, ''));
+        // 'v' нужен: Storage превращает «0.10» в число 0.1
+        if (seen === 'v' + VERSION) return;
+        Lampa.Storage.set(K.seen, 'v' + VERSION);
+        if (seen || Lampa.Storage.get(K.url, '')) return showChangelog();
+        // после отмены ссылки нет: перезагрузка только снова покажет ту же ошибку
+        var reloadIfUrl = function () { if (Lampa.Storage.get(K.url, '')) reload(); };
+        infoModal('Добро пожаловать в ' + NAME, WELCOME, [
+            ['Загрузить по QR', function () { qrFlow(reloadIfUrl); }],
+            ['Ввести ссылку', function () { editUrl(K.url, 'Ссылка на плейлист', reloadIfUrl); }],
+            ['Позже']
+        ]);
+    }
+
     // ---------- экран: слева категории, справа телегид-таймлайн ----------
     // окно телегида шириной SPAN листается по границам передач
     var SPAN = 4 * 3600, STEP = SPAN, ROWS = 24;
@@ -4630,7 +4705,7 @@ window.IptvPlayer = (function () {
         '.iptvl-pr__t{font-size:.8em;opacity:.7}.iptvl-pr__n{overflow:hidden;text-overflow:ellipsis}' +
         '.iptvl-now{position:absolute;top:0;bottom:0;width:2px;background:#ef4444;z-index:2;pointer-events:none}' +
         '.iptvl-empty{padding:2em;opacity:.7;line-height:1.5}' +
-        '.iptvl-diag{padding:.5em .7em;border-radius:.4em;line-height:1.4}.iptvl-diag.focus{background:#fff;color:#000}';
+        '.iptvl-diag{padding:.5em .7em;border-radius:.4em;line-height:1.4;white-space:pre-line}.iptvl-diag.focus{background:#fff;color:#000}';
 
     function Comp() {
         var html = $('<div class="iptvl"><div class="iptvl__menu"></div><div class="iptvl__list"><div class="iptvl-head"></div><div class="iptvl__scr"></div></div></div>');
@@ -5005,6 +5080,7 @@ window.IptvPlayer = (function () {
                 back: function () { Lampa.Activity.backward(); }
             });
             Lampa.Controller.toggle('iptv_menu');
+            showIntro(function () { self.load(); });
         };
 
         this.pause = function () { };
@@ -5097,6 +5173,8 @@ window.IptvPlayer = (function () {
                 P(c, { type: 'static' }, { name: 'Версия' }, { onRender: label(function () { return 'Версия: ' + VERSION; }) });
                 P(c, { type: 'static' }, { name: 'Автор' }, { onRender: label(function () { return 'Сделано ' + AUTHOR; }) });
                 P(c, { type: 'button' }, { name: 'Диагностика', description: 'Проверить, почему что-то не загружается' }, { onChange: runDiagnostics });
+                P(c, { type: 'button' }, { name: 'Мы в Telegram', description: 'Вопросы и новости: @' + TG }, { onChange: showTelegram });
+                P(c, { type: 'button' }, { name: 'Что нового' }, { onChange: showChangelog });
             }]
         ];
         // addComponent добавляет папку в общий список настроек Лампы: страницы разделов открываем только из FusionTV, поэтому их папки убираем
