@@ -571,7 +571,10 @@
         function cancel() { dr = null; view = 'feed'; buildMenu(); renderFeed(); finishRender(); toMenu(); }
 
         // ---------- жизненный цикл ----------
-        this.create = function () { return html; };
+        this.create = function () {
+            if (window.FusionIptv && window.FusionIptv.stat) window.FusionIptv.stat('used');
+            return html;
+        };
         this.render = function () { return html; };
 
         this.start = function () {

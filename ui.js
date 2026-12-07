@@ -5,7 +5,9 @@
 
     var C = window.IptvCore, QR = window.IptvQR;
     var DAY = 86400, PAGE = 48;
-    var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult', epgRun: 'iptv_lite_epg_run', seen: 'iptv_lite_seen' };
+    var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult', epgRun: 'iptv_lite_epg_run', seen: 'iptv_lite_seen', stats: 'iptv_lite_stats' };
+    // номер счётчика Яндекс Метрики; JS-код Метрики не подключаем, только запрос картинки
+    var METRIKA = '114935785';
     // CHANGELOG.md встраивает build.sh: «## версия», под ней пункты «- текст»; новая версия сверху, окно «Что нового» покажется один раз после обновления
     var CHANGELOG = [];
     String(window.IptvChangelog || '').split('\n').forEach(function (l) {
@@ -32,6 +34,21 @@
     function flag(k, def) { var v = Lampa.Storage.get(k, def); return v === true || v === 'true' || v === '1' || v === 1; }
     function recentOn() { return flag(K.recent, 'true'); }
     function recentAdultOn() { return flag(K.recentAdult, 'true'); }
+    function stat(kind) {
+        // сбой счётчика не должен мешать плагину
+        try {
+            if (!METRIKA) return;
+            C.stat(kind, {
+                on: flag(K.stats, 'true'), date: new Date(),
+                get: function (k, def) { return Lampa.Storage.get(k, def); },
+                set: function (k, v) { Lampa.Storage.set(k, v); },
+                send: function (path) {
+                    new Image().src = 'https://mc.yandex.ru/watch/' + METRIKA + '?page-url=' +
+                        encodeURIComponent('https://easyscripter.github.io/fusion-tv/ping/' + path) + '&rnd=' + Date.now();
+                }
+            });
+        } catch (e) { }
+    }
     function arr(k) { var v = Lampa.Storage.get(k, '[]'); return Array.isArray(v) ? v : []; }
     function key(ch) { return ch.id || ch.name; }
     function now() { return Math.floor(Date.now() / 1000); }
@@ -729,7 +746,7 @@
             }).then(function () { self.activity.loader(false); self.start(); });
         };
 
-        this.create = function () { return html; };
+        this.create = function () { stat('used'); return html; };
         this.render = function () { return html; };
 
         this.start = function () {
@@ -875,6 +892,7 @@
                 P(c, { type: 'button' }, { name: 'Диагностика', description: 'Проверить, почему что-то не загружается' }, { onChange: runDiagnostics });
                 P(c, { type: 'button' }, { name: 'Мы в Telegram', description: 'Вопросы и новости: @' + TG }, { onChange: showTelegram });
                 P(c, { type: 'button' }, { name: 'Что нового' }, { onChange: showChangelog });
+                P(c, { name: K.stats, type: 'trigger', default: true }, { name: 'Анонимная статистика', description: 'Раз в день и раз в месяц сообщает в Яндекс Метрику, что плагин установлен и открывался. Ссылки и настройки не отправляются' });
             }]
         ];
         // addComponent добавляет папку в общий список настроек Лампы: страницы разделов открываем только из FusionTV, поэтому их папки убираем
@@ -895,6 +913,7 @@
     // Доступ для спорт-центра: каналы и телепрограмма пользовательского плейлиста, воспроизведение
     var readyP = null;
     window.FusionIptv = {
+        stat: stat,
         configured: function () { return !!Lampa.Storage.get(K.url, ''); },
         // плейлист и EPG загружаются, даже если экран IPTV ещё не открывали
         ready: function () {
@@ -928,6 +947,7 @@
         var item = $('<li class="menu__item selector"><div class="menu__ico">' + ico + '</div><div class="menu__text">' + NAME + '</div></li>');
         item.on('hover:enter', function () { Lampa.Activity.push({ url: '', title: NAME, component: 'iptv_lite', page: 1 }); });
         $('.menu .menu__list').eq(0).append(item);
+        stat('installed');
     }
 
     if (window.appready) add();

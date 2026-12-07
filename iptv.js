@@ -2297,7 +2297,7 @@ var qrcode = function() {
     return qrcode;
 }));
 return qrcode; })();
-window.IptvChangelog = "# Что нового в FusionTV\n\nНовую версию добавляйте сверху: `## номер` и пункты списком через `- `.\nНомер верхнего раздела становится версией плагина. После правки запустите `./build.sh`.\n\n## 0.7\n- Группа в Telegram @fusion_iptv_plugin: вопросы и новости\n- При первом запуске подсказки: как добавить плейлист по QR-коду или ссылкой и где что находится\n- Окно «Что нового» показывается один раз после обновления, открыть его снова можно в «О плагине»\n\n## 0.6\n- «Диагностика» в разделе «О плагине»: показывает, почему что-то не загружается\n\n## 0.4\n- Лампа больше не падает при загрузке телепрограммы на ТВ и планшетах\n\n## 0.3\n- Спорт-центр: матчи, таблицы и поиск канала с трансляцией\n";
+window.IptvChangelog = "# Что нового в FusionTV\n\nНовую версию добавляйте сверху: `## номер` и пункты списком через `- `.\nНомер верхнего раздела становится версией плагина. После правки запустите `./build.sh`.\n\n## 0.8\n- Анонимная статистика использования через Яндекс Метрику; выключается в «О плагине» переключателем «Анонимная статистика»\n\n## 0.7\n- Группа в Telegram @fusion_iptv_plugin: вопросы и новости\n- При первом запуске подсказки: как добавить плейлист по QR-коду или ссылкой и где что находится\n- Окно «Что нового» показывается один раз после обновления, открыть его снова можно в «О плагине»\n\n## 0.6\n- «Диагностика» в разделе «О плагине»: показывает, почему что-то не загружается\n\n## 0.4\n- Лампа больше не падает при загрузке телепрограммы на ТВ и планшетах\n\n## 0.3\n- Спорт-центр: матчи, таблицы и поиск канала с трансляцией\n";
 // Ядро IPTV-плагина без привязки к Лампе: парсер M3U, ссылки архива, потоковый разбор XMLTV.
 // Работает и в браузере (window.IptvCore), и в node (module.exports).
 (function (root) {
@@ -2519,7 +2519,19 @@ window.IptvChangelog = "# Что нового в FusionTV\n\nНовую верс
         return out;
     }
 
-    var api = { diagnose: diagnose, parseM3U: parseM3U, catchupUrl: catchupUrl, loadEpg: loadEpg, xmltvTime: xmltvTime, groupInfo: groupInfo };
+    // Анонимная статистика: каждый сигнал не чаще раза в день и раза в месяц по местному времени.
+    function stat(kind, o) {
+        if (!o.on) return;
+        var month = o.date.getFullYear() + '-' + (o.date.getMonth() + 1);
+        [['day', 'd' + month + '-' + o.date.getDate()], ['month', 'm' + month]].forEach(function (p) {
+            var key = 'iptv_lite_stat_' + kind + '_' + p[0];
+            if (o.get(key, '') === p[1]) return;
+            o.set(key, p[1]);
+            o.send(kind + '/' + p[0]);
+        });
+    }
+
+    var api = { stat: stat, diagnose: diagnose, parseM3U: parseM3U, catchupUrl: catchupUrl, loadEpg: loadEpg, xmltvTime: xmltvTime, groupInfo: groupInfo };
     if (typeof module !== 'undefined') module.exports = api;
     else root.IptvCore = api;
 })(typeof window !== 'undefined' ? window : this);
@@ -4240,7 +4252,10 @@ window.IptvPlayer = (function () {
         function cancel() { dr = null; view = 'feed'; buildMenu(); renderFeed(); finishRender(); toMenu(); }
 
         // ---------- жизненный цикл ----------
-        this.create = function () { return html; };
+        this.create = function () {
+            if (window.FusionIptv && window.FusionIptv.stat) window.FusionIptv.stat('used');
+            return html;
+        };
         this.render = function () { return html; };
 
         this.start = function () {
@@ -4305,7 +4320,9 @@ window.IptvPlayer = (function () {
 
     var C = window.IptvCore, QR = window.IptvQR;
     var DAY = 86400, PAGE = 48;
-    var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult', epgRun: 'iptv_lite_epg_run', seen: 'iptv_lite_seen' };
+    var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult', epgRun: 'iptv_lite_epg_run', seen: 'iptv_lite_seen', stats: 'iptv_lite_stats' };
+    // номер счётчика Яндекс Метрики; JS-код Метрики не подключаем, только запрос картинки
+    var METRIKA = '114935785';
     // CHANGELOG.md встраивает build.sh: «## версия», под ней пункты «- текст»; новая версия сверху, окно «Что нового» покажется один раз после обновления
     var CHANGELOG = [];
     String(window.IptvChangelog || '').split('\n').forEach(function (l) {
@@ -4332,6 +4349,21 @@ window.IptvPlayer = (function () {
     function flag(k, def) { var v = Lampa.Storage.get(k, def); return v === true || v === 'true' || v === '1' || v === 1; }
     function recentOn() { return flag(K.recent, 'true'); }
     function recentAdultOn() { return flag(K.recentAdult, 'true'); }
+    function stat(kind) {
+        // сбой счётчика не должен мешать плагину
+        try {
+            if (!METRIKA) return;
+            C.stat(kind, {
+                on: flag(K.stats, 'true'), date: new Date(),
+                get: function (k, def) { return Lampa.Storage.get(k, def); },
+                set: function (k, v) { Lampa.Storage.set(k, v); },
+                send: function (path) {
+                    new Image().src = 'https://mc.yandex.ru/watch/' + METRIKA + '?page-url=' +
+                        encodeURIComponent('https://easyscripter.github.io/fusion-tv/ping/' + path) + '&rnd=' + Date.now();
+                }
+            });
+        } catch (e) { }
+    }
     function arr(k) { var v = Lampa.Storage.get(k, '[]'); return Array.isArray(v) ? v : []; }
     function key(ch) { return ch.id || ch.name; }
     function now() { return Math.floor(Date.now() / 1000); }
@@ -5029,7 +5061,7 @@ window.IptvPlayer = (function () {
             }).then(function () { self.activity.loader(false); self.start(); });
         };
 
-        this.create = function () { return html; };
+        this.create = function () { stat('used'); return html; };
         this.render = function () { return html; };
 
         this.start = function () {
@@ -5175,6 +5207,7 @@ window.IptvPlayer = (function () {
                 P(c, { type: 'button' }, { name: 'Диагностика', description: 'Проверить, почему что-то не загружается' }, { onChange: runDiagnostics });
                 P(c, { type: 'button' }, { name: 'Мы в Telegram', description: 'Вопросы и новости: @' + TG }, { onChange: showTelegram });
                 P(c, { type: 'button' }, { name: 'Что нового' }, { onChange: showChangelog });
+                P(c, { name: K.stats, type: 'trigger', default: true }, { name: 'Анонимная статистика', description: 'Раз в день и раз в месяц сообщает в Яндекс Метрику, что плагин установлен и открывался. Ссылки и настройки не отправляются' });
             }]
         ];
         // addComponent добавляет папку в общий список настроек Лампы: страницы разделов открываем только из FusionTV, поэтому их папки убираем
@@ -5195,6 +5228,7 @@ window.IptvPlayer = (function () {
     // Доступ для спорт-центра: каналы и телепрограмма пользовательского плейлиста, воспроизведение
     var readyP = null;
     window.FusionIptv = {
+        stat: stat,
         configured: function () { return !!Lampa.Storage.get(K.url, ''); },
         // плейлист и EPG загружаются, даже если экран IPTV ещё не открывали
         ready: function () {
@@ -5228,6 +5262,7 @@ window.IptvPlayer = (function () {
         var item = $('<li class="menu__item selector"><div class="menu__ico">' + ico + '</div><div class="menu__text">' + NAME + '</div></li>');
         item.on('hover:enter', function () { Lampa.Activity.push({ url: '', title: NAME, component: 'iptv_lite', page: 1 }); });
         $('.menu .menu__list').eq(0).append(item);
+        stat('installed');
     }
 
     if (window.appready) add();
