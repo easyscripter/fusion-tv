@@ -6,7 +6,14 @@
     var C = window.IptvCore, QR = window.IptvQR;
     var DAY = 86400, PAGE = 48;
     var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult', epgRun: 'iptv_lite_epg_run', seen: 'iptv_lite_seen' };
-    var NAME = 'FusionTV', VERSION = '0.7', AUTHOR = 'easyscripter', TG = 'fusion_iptv_plugin';
+    // CHANGELOG.md встраивает build.sh: «## версия», под ней пункты «- текст»; новая версия сверху, окно «Что нового» покажется один раз после обновления
+    var CHANGELOG = [];
+    String(window.IptvChangelog || '').split('\n').forEach(function (l) {
+        var m = l.match(/^##\s+(\S+)/);
+        if (m) CHANGELOG.push([m[1], []]);
+        else if ((m = l.match(/^[-*]\s+(.+)/)) && CHANGELOG.length) CHANGELOG[CHANGELOG.length - 1][1].push(m[1].trim());
+    });
+    var NAME = 'FusionTV', VERSION = CHANGELOG.length ? CHANGELOG[0][0] : '?', AUTHOR = 'easyscripter', TG = 'fusion_iptv_plugin';
     // страница отправки с телефона лежит рядом с плагином
     var SENDER = (function () { try { return document.currentScript.src.replace(/[^\/]*$/, '') + 'send.html'; } catch (e) { return ''; } })();
     var NTFY = 'https://ntfy.sh/';
@@ -332,13 +339,6 @@
     }
 
     // ---------- первый запуск и «Что нового» ----------
-    // при выпуске версии добавляйте запись сверху: окно покажется один раз после обновления
-    var CHANGELOG = [
-        ['0.7', ['Группа в Telegram @' + TG + ': вопросы и новости', 'Подсказки для первого запуска и окно «Что нового»']],
-        ['0.6', ['«Диагностика» в разделе «О плагине»: показывает, почему что-то не загружается']],
-        ['0.4', ['Лампа больше не падает при загрузке телепрограммы на ТВ и планшетах']],
-        ['0.3', ['Спорт-центр: матчи, таблицы и поиск канала с трансляцией']]
-    ];
     var WELCOME = [
         ['1. Добавьте плейлист', 'Нужна ссылка M3U или M3U8 от вашего провайдера. Удобнее всего отправить её с телефона по QR-коду'],
         ['2. Смотрите', 'Слева категории, справа телегид. Прошедшие передачи открываются из архива, если он есть у канала'],
