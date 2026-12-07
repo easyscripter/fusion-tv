@@ -43,7 +43,11 @@
                 get: function (k, def) { return Lampa.Storage.get(k, def); },
                 set: function (k, v) { Lampa.Storage.set(k, v); },
                 send: function (path) {
-                    new Image().src = 'https://mc.yandex.ru/watch/' + METRIKA + '?page-url=' +
+                    var img = new Image();
+                    // без cookies и Referer: оба свойства должны быть заданы до src
+                    img.crossOrigin = 'anonymous';
+                    img.referrerPolicy = 'no-referrer';
+                    img.src = 'https://mc.yandex.ru/watch/' + METRIKA + '?page-url=' +
                         encodeURIComponent('https://easyscripter.github.io/fusion-tv/ping/' + path) + '&rnd=' + Date.now();
                 }
             });
@@ -892,7 +896,7 @@
                 P(c, { type: 'button' }, { name: 'Диагностика', description: 'Проверить, почему что-то не загружается' }, { onChange: runDiagnostics });
                 P(c, { type: 'button' }, { name: 'Мы в Telegram', description: 'Вопросы и новости: @' + TG }, { onChange: showTelegram });
                 P(c, { type: 'button' }, { name: 'Что нового' }, { onChange: showChangelog });
-                P(c, { name: K.stats, type: 'trigger', default: true }, { name: 'Анонимная статистика', description: 'Раз в день и раз в месяц сообщает в Яндекс Метрику, что плагин установлен и открывался. Ссылки и настройки не отправляются' });
+                P(c, { name: K.stats, type: 'trigger', default: true }, { name: 'Анонимная статистика', description: 'Раз в день и раз в месяц сообщает в Яндекс Метрику, что плагин установлен и открывался. Ссылки и настройки не отправляются. Яндекс видит IP-адрес и тип устройства' });
             }]
         ];
         // addComponent добавляет папку в общий список настроек Лампы: страницы разделов открываем только из FusionTV, поэтому их папки убираем
