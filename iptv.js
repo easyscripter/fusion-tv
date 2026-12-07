@@ -2500,7 +2500,25 @@ return qrcode; })();
         }).then(function (n) { stop(); return n; }, fail);
     }
 
-    var api = { parseM3U: parseM3U, catchupUrl: catchupUrl, loadEpg: loadEpg, xmltvTime: xmltvTime, groupInfo: groupInfo };
+    // Диагностика для «О плагине»: на ТВ нет консоли. info собирает интерфейс, результат — строки [что, состояние].
+    // info: {menu: [{name, loaded, found, hidden}], playlist: {url, count, error}, epg: {updated, channels, error, unfinished, busy}, missing: [], plugins: []}
+    function diagnose(info) {
+        var out = [], lost = false;
+        info.menu.forEach(function (m) {
+            if (m.loaded && (!m.found || m.hidden)) lost = true;
+            out.push([m.name, !m.loaded ? 'не загрузился' : !m.found ? 'пункта в меню нет' : m.hidden ? 'пункт меню скрыт' : 'в порядке']);
+        });
+        var p = info.playlist, e = info.epg;
+        out.push(['Плейлист', !p.url ? 'ссылка не задана' : p.error ? p.error : p.count ? 'каналов: ' + p.count : 'ещё не загружался']);
+        out.push(['Телепрограмма', e.busy ? 'загружается' : e.unfinished ? 'прошлая загрузка не завершилась (Lampa закрылась или упала)' :
+            e.error ? e.error : e.updated ? 'обновлена ' + e.updated + ', каналов: ' + e.channels : 'не загружена']);
+        out.push(['Устройство', info.missing.length ? 'не поддерживает: ' + info.missing.join(', ') : 'всё нужное есть']);
+        out.push(['Другие расширения', info.plugins.length ? info.plugins.join(', ') : 'нет']);
+        if (lost) out.push(['Совет', 'пункт меню может убирать другое расширение: отключайте их по одному и перезапускайте Lampa']);
+        return out;
+    }
+
+    var api = { diagnose: diagnose, parseM3U: parseM3U, catchupUrl: catchupUrl, loadEpg: loadEpg, xmltvTime: xmltvTime, groupInfo: groupInfo };
     if (typeof module !== 'undefined') module.exports = api;
     else root.IptvCore = api;
 })(typeof window !== 'undefined' ? window : this);
@@ -4268,16 +4286,6 @@ window.IptvPlayer = (function () {
 
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.8 2.8-1.4 4.4H9.6l-1.4-4.4z"/><path d="M12 3v4.5M15.8 10.3L20 9M14.4 14.7l2.6 3.5M9.6 14.7l-2.6 3.5M8.2 10.3L4 9"/></svg>';
 
-    // диагностика для «О плагине»: на ТВ нет консоли, а Лампа прячет пункты меню по вхождению названия (menu_hide)
-    window.fusionSportStatus = function () {
-        var items = $('.menu .menu__item'), at = -1;
-        items.each(function (i) { if ($(this).find('.menu__text').text().trim() === NAME) at = i; });
-        var hidden = Lampa.Storage.get('menu_hide', '[]');
-        var by = (Array.isArray(hidden) ? hidden : []).filter(function (n) { return NAME.indexOf(n) >= 0; });
-        return (at < 0 ? 'пункта в меню нет' : 'пункт ' + (at + 1) + ' из ' + items.length + (items.eq(at).hasClass('hidden') ? ', скрыт' : ', виден')) +
-            (by.length ? '; в скрытых: ' + by.join(', ') : '');
-    };
-
     function add() {
         $('head').append('<style>' + CSS + '</style>');
         Lampa.Component.add('fusion_sport', Comp);
@@ -4296,8 +4304,8 @@ window.IptvPlayer = (function () {
 
     var C = window.IptvCore, QR = window.IptvQR;
     var DAY = 86400, PAGE = 48;
-    var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult' };
-    var NAME = 'FusionTV', VERSION = '0.5', AUTHOR = 'easyscripter';
+    var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult', epgRun: 'iptv_lite_epg_run' };
+    var NAME = 'FusionTV', VERSION = '0.6', AUTHOR = 'easyscripter';
     // страница отправки с телефона лежит рядом с плагином
     var SENDER = (function () { try { return document.currentScript.src.replace(/[^\/]*$/, '') + 'send.html'; } catch (e) { return ''; } })();
     var NTFY = 'https://ntfy.sh/';
@@ -4416,9 +4424,9 @@ window.IptvPlayer = (function () {
             var p = C.parseM3U(String(txt));
             if (!p.channels.length) throw new Error('В плейлисте нет каналов');
             S.raw = p.channels; applyFilters();
-            S.epgUrl = p.epg; S.plUpdated = Date.now();
+            S.epgUrl = p.epg; S.plUpdated = Date.now(); S.plError = '';
             return p;
-        });
+        }).catch(function (e) { S.plError = String(e && e.message || e); throw e; });
     }
 
     // ---------- EPG ----------
@@ -4429,7 +4437,8 @@ window.IptvPlayer = (function () {
         if (S.busy) return Lampa.Noty.show('EPG уже обновляется');
         if (!url) return Lampa.Noty.show('Нет ссылки на EPG');
         if (typeof window.fetch !== 'function') return Lampa.Noty.show('EPG: браузер не поддерживает fetch');
-        S.busy = true;
+        S.busy = true; S.epgError = '';
+        Lampa.Storage.set(K.epgRun, Date.now());
         // избранное и недавние: весь архив; остальные: сутки назад и двое суток вперёд (после суточного автообновления остаётся запас).
         // Словари без прототипа: id канала вроде «constructor» или «__proto__» иначе ломает разбор.
         var keep = Object.create(null), favs = Object.create(null), known = Object.create(null);
@@ -4473,8 +4482,9 @@ window.IptvPlayer = (function () {
             return kv('readwrite', function (s) { return s.put({ updated: S.epgUpdated, map: map }, 'epg'); }).catch(function () { });
         }).catch(function (e) {
             map = null;
-            Lampa.Noty.show('EPG: ' + esc(String(e && e.message || e).replace(/^EPG:\s*/, '')));
-        }).then(function () { S.busy = false; });
+            S.epgError = String(e && e.message || e).replace(/^EPG:\s*/, '');
+            Lampa.Noty.show('EPG: ' + esc(S.epgError));
+        }).then(function () { S.busy = false; Lampa.Storage.set(K.epgRun, 0); });
     }
 
     // реальные границы загруженного EPG: дальше них таймлайн листать незачем, там пусто
@@ -4619,7 +4629,8 @@ window.IptvPlayer = (function () {
         '.iptvl-pr.past{opacity:.6}.iptvl-pr.now{background:rgba(59,130,246,.45)}.iptvl-pr.focus{background:#fff;color:#000;opacity:1}' +
         '.iptvl-pr__t{font-size:.8em;opacity:.7}.iptvl-pr__n{overflow:hidden;text-overflow:ellipsis}' +
         '.iptvl-now{position:absolute;top:0;bottom:0;width:2px;background:#ef4444;z-index:2;pointer-events:none}' +
-        '.iptvl-empty{padding:2em;opacity:.7;line-height:1.5}';
+        '.iptvl-empty{padding:2em;opacity:.7;line-height:1.5}' +
+        '.iptvl-diag{padding:.5em .7em;border-radius:.4em;line-height:1.4}.iptvl-diag.focus{background:#fff;color:#000}';
 
     function Comp() {
         var html = $('<div class="iptvl"><div class="iptvl__menu"></div><div class="iptvl__list"><div class="iptvl-head"></div><div class="iptvl__scr"></div></div></div>');
@@ -5003,6 +5014,49 @@ window.IptvPlayer = (function () {
 
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 21h6M12 17v4"/><path d="M10.5 8.5v5l4-2.5z" fill="currentColor"/></svg>';
 
+    function menuState(name, loaded) {
+        var item = $('.menu .menu__item').filter(function () { return $(this).find('.menu__text').text().trim() === name; });
+        return { name: name, loaded: loaded, found: item.length > 0, hidden: item.hasClass('hidden') };
+    }
+    // имя файла расширения без параметров: в них бывают токены
+    function pluginNames() {
+        var list = Lampa.Storage.get('plugins', '[]');
+        return (Array.isArray(list) ? list : []).filter(function (p) { return p && p.url && p.status !== 0; })
+            .map(function (p) { return p.name || String(p.url).split(/[?#]/)[0].replace(/\/+$/, '').split('/').pop(); });
+    }
+    function diagnostics() {
+        var missing = [];
+        if (typeof window.fetch !== 'function') missing.push('fetch');
+        if (typeof window.ReadableStream === 'undefined') missing.push('потоковое чтение (большой EPG может уронить Lampa)');
+        if (typeof window.DecompressionStream === 'undefined') missing.push('распаковку .gz');
+        if (!window.indexedDB) missing.push('IndexedDB (EPG не сохраняется)');
+        return C.diagnose({
+            menu: [menuState(NAME, true), menuState('Fusion TV - Спорт-центр', !!window.fusion_sport_ready)],
+            playlist: { url: !!Lampa.Storage.get(K.url, ''), count: (S.raw || []).length, error: S.plError },
+            epg: { busy: S.busy, unfinished: !!+Lampa.Storage.get(K.epgRun, 0), error: S.epgError, channels: Object.keys(S.epg).length,
+                updated: S.epgUpdated ? dm(S.epgUpdated / 1000) + ' ' + hm(S.epgUpdated / 1000) : '' },
+            missing: missing, plugins: pluginNames()
+        });
+    }
+
+    // сначала заново грузим плейлист (так видна его текущая ошибка), потом открываем окно с итогами
+    var diagBusy = false;
+    function runDiagnostics() {
+        if (diagBusy) return;
+        diagBusy = true;
+        Lampa.Noty.show('Диагностика...');
+        loadPlaylist().catch(function () { }).then(function () {
+            diagBusy = false;
+            var box = $('<div></div>');
+            diagnostics().forEach(function (row) {
+                // selector: чтобы длинный список листался пультом
+                box.append($('<div class="iptvl-diag selector"></div>').append($('<b></b>').text(row[0] + ': '), $('<span></span>').text(row[1])));
+            });
+            var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
+            Lampa.Modal.open({ title: 'Диагностика FusionTV ' + VERSION, html: box, size: 'medium', onBack: function () { Lampa.Modal.close(); if (prev) Lampa.Controller.toggle(prev); } });
+        });
+    }
+
     function addSettings() {
         var C0 = 'iptv_lite', api = Lampa.SettingsApi;
         if (!api) return;
@@ -5041,8 +5095,8 @@ window.IptvPlayer = (function () {
             }],
             ['about', 'О плагине', function (c) {
                 P(c, { type: 'static' }, { name: 'Версия' }, { onRender: label(function () { return 'Версия: ' + VERSION; }) });
-                P(c, { type: 'static' }, { name: 'Спорт-центр' }, { onRender: label(function () { return 'Спорт-центр: ' + (window.fusionSportStatus ? window.fusionSportStatus() : 'не загрузился'); }) });
                 P(c, { type: 'static' }, { name: 'Автор' }, { onRender: label(function () { return 'Сделано ' + AUTHOR; }) });
+                P(c, { type: 'button' }, { name: 'Диагностика', description: 'Проверить, почему что-то не загружается' }, { onChange: runDiagnostics });
             }]
         ];
         // addComponent добавляет папку в общий список настроек Лампы: страницы разделов открываем только из FusionTV, поэтому их папки убираем
