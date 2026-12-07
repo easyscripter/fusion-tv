@@ -5211,7 +5211,7 @@ window.IptvPlayer = (function () {
                 P(c, { type: 'button' }, { name: 'Диагностика', description: 'Проверить, почему что-то не загружается' }, { onChange: runDiagnostics });
                 P(c, { type: 'button' }, { name: 'Мы в Telegram', description: 'Вопросы и новости: @' + TG }, { onChange: showTelegram });
                 P(c, { type: 'button' }, { name: 'Что нового' }, { onChange: showChangelog });
-                P(c, { name: K.stats, type: 'trigger', default: true }, { name: 'Анонимная статистика', description: 'Раз в день и раз в месяц сообщает в Яндекс Метрику, что плагин установлен и открывался. Ссылки и настройки не отправляются. Яндекс видит IP-адрес и тип устройства' });
+                P(c, { name: K.stats, type: 'trigger', default: true }, { name: 'Анонимная статистика', description: 'Собирать ли анонимную статистику для улучшения работы плагина' });
             }]
         ];
         // addComponent добавляет папку в общий список настроек Лампы: страницы разделов открываем только из FusionTV, поэтому их папки убираем
