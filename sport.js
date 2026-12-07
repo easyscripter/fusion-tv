@@ -618,6 +618,16 @@
 
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.8 2.8-1.4 4.4H9.6l-1.4-4.4z"/><path d="M12 3v4.5M15.8 10.3L20 9M14.4 14.7l2.6 3.5M9.6 14.7l-2.6 3.5M8.2 10.3L4 9"/></svg>';
 
+    // диагностика для «О плагине»: на ТВ нет консоли, а Лампа прячет пункты меню по вхождению названия (menu_hide)
+    window.fusionSportStatus = function () {
+        var items = $('.menu .menu__item'), at = -1;
+        items.each(function (i) { if ($(this).find('.menu__text').text().trim() === NAME) at = i; });
+        var hidden = Lampa.Storage.get('menu_hide', '[]');
+        var by = (Array.isArray(hidden) ? hidden : []).filter(function (n) { return NAME.indexOf(n) >= 0; });
+        return (at < 0 ? 'пункта в меню нет' : 'пункт ' + (at + 1) + ' из ' + items.length + (items.eq(at).hasClass('hidden') ? ', скрыт' : ', виден')) +
+            (by.length ? '; в скрытых: ' + by.join(', ') : '');
+    };
+
     function add() {
         $('head').append('<style>' + CSS + '</style>');
         Lampa.Component.add('fusion_sport', Comp);
