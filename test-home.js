@@ -710,7 +710,7 @@ async function testSportTodayRow() {
         }
     ];
     r = await callRow(sportRowObj);
-    assert.strictEqual(r.title, 'Сегодня играют');
+    assert.strictEqual(r.title, 'Fusion TV - Спорт-центр — Сегодня играют');
     assert.strictEqual(r.results.length, 2);
     assert.strictEqual(r.params.items.view, 2);
     assert.strictEqual(r.params.createInstance, undefined);

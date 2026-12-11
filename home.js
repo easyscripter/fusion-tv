@@ -348,10 +348,10 @@
 
         sportRow = {
             name: 'fusion_tv_sport_today',
-            title: 'Сегодня играют',
+            title: 'Fusion TV - Спорт-центр — Сегодня играют',
             index: 0,
             screen: ['main'],
-            call: makeSportCall('Сегодня играют')
+            call: makeSportCall('Fusion TV - Спорт-центр — Сегодня играют')
         };
         favRow = {
             name: 'fusion_tv_fav',
