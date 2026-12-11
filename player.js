@@ -7,7 +7,8 @@ window.IptvPlayer = (function () {
     var st = null, styled = false, registered = false;
 
     // порядок кнопок на плашке; «Гид» стоит под рукой: при открытии плашки фокус на нём
-    var BTNS = [['retry', 'Повторить'], ['pause', 'Пауза'], ['prev', '◀'], ['next', '▶'], ['guide', 'Гид'], ['channel', 'О канале'], ['program', 'О передаче'], ['nextp', 'Далее'], ['fav', '♡'], ['panel', 'Плеер'], ['live', 'Эфир'], ['close', '✕']];
+    var BTNS = [['retry', 'Повторить'], ['pause', 'Пауза'], ['prev', '◀'], ['next', '▶'], ['guide', 'Гид'], ['tracks', 'Аудио'], ['subs', 'Субтитры'], ['size', 'Масштаб'], ['channel', 'О канале'], ['program', 'О передаче'], ['nextp', 'Далее'], ['fav', '♡'], ['live', 'Эфир'], ['close', '✕']];
+    var SIZES = [['default', 'По умолчанию'], ['cover', 'Обрезать (на весь экран)'], ['fill', 'Растянуть'], ['s115', 'Увеличить 115%'], ['s130', 'Увеличить 130%'], ['v115', 'Вертикально 115%'], ['v130', 'Вертикально 130%']];
 
     var CSS = '.fp-open .player-panel,.fp-open .player-info,.fp-open .player-footer,.fp-open .player-video__paused{display:none!important}' +
         '.fp{position:fixed;left:0;top:0;right:0;bottom:0;z-index:52;color:#fff;line-height:1.3;pointer-events:none;-webkit-user-select:none;user-select:none}' +
@@ -273,7 +274,7 @@ window.IptvPlayer = (function () {
         if (ar) item.need_check_live_stream = true;
         clearTimeout(st.retryTimer); st.retryTimer = null;
         if (!auto) { st.retry = 0; st.wait = false; }
-        st.error = false; st.paused = false; st.q = '';
+        st.error = false; st.paused = false; st.tracks = []; st.subs = []; st.q = '';
         if (st.env.onPlay) st.env.onPlay(ch);
         if (st.started && Lampa.Player.opened()) { Lampa.PlayerVideo.destroy(); Lampa.PlayerVideo.url(url); }
         else {
@@ -341,36 +342,96 @@ window.IptvPlayer = (function () {
         showInfo(true);
     }
 
-    // ───── штатная панель плеера Lampa (аудио, субтитры, масштаб экрана) ─────
-    function enterNative() {
-        if (!st || st.native) return;
-        st.native = true;
-        clearTimeout(st.hideTimer);
-        clearTimeout(st.nativeTimer); st.nativeTimer = null;
-        hideCarousel();
-        if (st.guide) closeGuide();
+    // ───── аудиодорожки, субтитры и масштаб экрана прямо из плашки FusionTV ─────
+    function onTracks(e) { if (st) st.tracks = (e && e.tracks) ? e.tracks : (Array.isArray(e) ? e : []); }
+    function onSubs(e) { if (st) st.subs = (e && e.subs) ? e.subs : (Array.isArray(e) ? e : []); }
+    function triggerPanelBtn(sel) {
+        var btn = null;
+        if (Lampa.PlayerPanel && typeof Lampa.PlayerPanel.render === 'function') {
+            var r = Lampa.PlayerPanel.render();
+            if (r && typeof r.find === 'function') btn = r.find(sel);
+        }
+        if ((!btn || !btn.length) && typeof window.$ === 'function') btn = window.$(sel);
+        if (btn && btn.length && !(typeof btn.hasClass === 'function' && btn.hasClass('hide'))) {
+            showInfo(false);
+            btn.trigger('hover:enter');
+            return true;
+        }
+        return false;
+    }
+    function trackName(t, i, def) {
+        return (t && ((t.extra && (t.extra.name || t.extra.title)) || t.name || t.label || t.language)) || (def + ' ' + (i + 1));
+    }
+    function openTracks() {
+        if (!st) return;
+        if (triggerPanelBtn('.player-panel__tracks')) return;
+        var v = video(), list = st.tracks && st.tracks.length ? st.tracks : (v && v.audioTracks && v.audioTracks.length ? Array.prototype.slice.call(v.audioTracks) : []);
+        if (!list.length) return Lampa.Noty.show('Нет доступных аудиодорожек');
+        var items = list.map(function (t, i) {
+            return { title: esc(trackName(t, i, 'Дорожка')), selected: !!(t.selected || t.enabled), index: i };
+        });
         showInfo(false);
-        st.root.style.display = 'none';
-        document.body.classList.remove('fp-open');
-        if (Lampa.PlayerPanel && typeof Lampa.PlayerPanel.show === 'function') Lampa.PlayerPanel.show(true);
-        Lampa.Controller.toggle('player');
+        Lampa.Select.show({
+            title: 'Аудиодорожка',
+            items: items,
+            onSelect: function (a) {
+                list.forEach(function (t, i) {
+                    var on = i === a.index;
+                    if ('selected' in t) t.selected = on;
+                    if ('enabled' in t && typeof t.enabled === 'boolean') t.enabled = on;
+                });
+                if (st) { Lampa.Controller.toggle(CTRL); osd('♪', trackName(list[a.index], a.index, 'Дорожка')); }
+            },
+            onBack: function () { if (st) Lampa.Controller.toggle(CTRL); }
+        });
     }
-    function exitNative(show) {
-        if (!st || !st.native) return;
-        st.native = false;
-        clearTimeout(st.nativeTimer); st.nativeTimer = null;
-        document.body.classList.add('fp-open');
-        st.root.style.display = '';
-        Lampa.Controller.toggle(CTRL);
-        if (show) showInfo(true);
+    function openSubs() {
+        if (!st) return;
+        if (triggerPanelBtn('.player-panel__subs')) return;
+        var v = video(), list = st.subs && st.subs.length ? st.subs : (v && v.textTracks && v.textTracks.length ? Array.prototype.slice.call(v.textTracks) : []);
+        if (!list.length) return Lampa.Noty.show('Нет доступных субтитров');
+        var anyOn = list.some(function (t) { return !!(t.selected || t.mode === 'showing'); });
+        var items = [{ title: 'Выключить', selected: !anyOn, index: -1 }].concat(list.map(function (t, i) {
+            return { title: esc(trackName(t, i, 'Субтитры')), selected: !!(t.selected || t.mode === 'showing'), index: i };
+        }));
+        showInfo(false);
+        Lampa.Select.show({
+            title: 'Субтитры',
+            items: items,
+            onSelect: function (a) {
+                list.forEach(function (t, i) {
+                    var on = i === a.index;
+                    if ('selected' in t) t.selected = on;
+                    if ('mode' in t) t.mode = on ? 'showing' : 'disabled';
+                });
+                if (st) { Lampa.Controller.toggle(CTRL); osd('CC', a.index < 0 ? 'Выкл' : trackName(list[a.index], a.index, 'Субтитры')); }
+            },
+            onBack: function () { if (st) Lampa.Controller.toggle(CTRL); }
+        });
     }
-    function onPanelHide() {
-        if (!st || !st.native) return;
-        var c = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
-        if (c && /^(select|modal|input)/i.test(c)) return;
-        exitNative(false);
+    function openSize() {
+        if (!st) return;
+        if (triggerPanelBtn('.player-panel__size')) return;
+        var items = SIZES.map(function (x) { return { title: x[1], val: x[0], selected: st.size === x[0] }; });
+        showInfo(false);
+        Lampa.Select.show({
+            title: 'Масштаб экрана',
+            items: items,
+            onSelect: function (a) {
+                if (!st) return;
+                st.size = a.val;
+                if (Lampa.PlayerVideo && typeof Lampa.PlayerVideo.size === 'function') Lampa.PlayerVideo.size(a.val);
+                else {
+                    var v = video();
+                    if (v && v.style) v.style.objectFit = a.val === 'cover' ? 'cover' : a.val === 'fill' ? 'fill' : 'contain';
+                }
+                if (Lampa.Storage && typeof Lampa.Storage.set === 'function') Lampa.Storage.set('player_size', a.val);
+                Lampa.Controller.toggle(CTRL);
+                osd('⤢', a.title);
+            },
+            onBack: function () { if (st) Lampa.Controller.toggle(CTRL); }
+        });
     }
-    function onPanelVisible(e) { if (e && e.status === false) onPanelHide(); }
 
     // ───── управление: пульт ─────
     function activate() {
@@ -381,8 +442,10 @@ window.IptvPlayer = (function () {
         if (k === 'prev') go(st.idx - 1);
         else if (k === 'next') go(st.idx + 1);
         else if (k === 'guide') openGuide();
+        else if (k === 'tracks') openTracks();
+        else if (k === 'subs') openSubs();
+        else if (k === 'size') openSize();
         else if (k === 'fav') toggleFav();
-        else if (k === 'panel') enterNative();
         else if (k === 'live') { st.arch = null; start(); showInfo(true); }
         else if (k === 'close') close();
         else toggleMore(k);
@@ -395,25 +458,10 @@ window.IptvPlayer = (function () {
     }
     function onKey(e) {
         if (!st) return;
+        var curCtrl = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
+        if (curCtrl && /^(select|modal|input)/i.test(curCtrl)) return;
         var c = e.code, n = c >= 48 && c <= 57 ? c - 48 : c >= 96 && c <= 105 ? c - 96 : -1;
-        if (c === 403 || c === 458 || c === 71) { if (e.event) e.event.preventDefault(); if (st.native) { exitNative(false); return openGuide(); } return toggleGuide(); }   // красная, «Guide», G
-        if (st.native) {
-            if (c === 8 || c === 27 || c === 461 || c === 10009 || c === 10182) {
-                var en = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
-                if (!en || /^player/.test(en)) {
-                    clearTimeout(st.nativeTimer);
-                    st.nativeTimer = setTimeout(function () {
-                        if (!st || !st.native) return;
-                        if (Lampa.Player.opened && !Lampa.Player.opened()) return;
-                        var curCtrl = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
-                        if (curCtrl && !/^player/.test(curCtrl)) return;
-                        var vis = Lampa.PlayerPanel && typeof Lampa.PlayerPanel.visible === 'function' ? Lampa.PlayerPanel.visible() : false;
-                        if (!vis) exitNative(false);
-                    }, 80);
-                }
-            }
-            return;
-        }
+        if (c === 403 || c === 458 || c === 71) { if (e.event) e.event.preventDefault(); return toggleGuide(); }   // красная, «Guide», G
         if (st.guide) { if (c === 33 || c === 427) guideMove(-GROWS); else if (c === 34 || c === 428) guideMove(GROWS); return; }
         if (c === 32 || c === 179 || c === 10252 || c === 19) { if (e.event) e.event.preventDefault(); return togglePause(); }
         if (c === 415) { if (e.event) e.event.preventDefault(); return togglePause(false); }
@@ -497,7 +545,7 @@ window.IptvPlayer = (function () {
     function close() {
         if (!st) return;
         var s = st; st = null;
-        [s.hideTimer, s.zapTimer, s.numTimer, s.osdTimer, s.carTimer, s.retryTimer, s.nativeTimer].forEach(clearTimeout);
+        [s.hideTimer, s.zapTimer, s.numTimer, s.osdTimer, s.carTimer, s.retryTimer].forEach(clearTimeout);
         clearInterval(s.tick);
         Lampa.Keypad.listener.remove('keydown', onKey);
         Lampa.Player.listener.remove('destroy', onDestroy);
@@ -509,10 +557,8 @@ window.IptvPlayer = (function () {
         Lampa.PlayerVideo.listener.remove('ended', onEnded);
         Lampa.PlayerVideo.listener.remove('pause', onPause);
         Lampa.PlayerVideo.listener.remove('play', onPlay);
-        if (Lampa.PlayerPanel && Lampa.PlayerPanel.listener) {
-            Lampa.PlayerPanel.listener.remove('hide', onPanelHide);
-            Lampa.PlayerPanel.listener.remove('visible', onPanelVisible);
-        }
+        Lampa.PlayerVideo.listener.remove('tracks', onTracks);
+        Lampa.PlayerVideo.listener.remove('subs', onSubs);
         document.body.classList.remove('fp-open');
         if (s.root.parentNode) s.root.parentNode.removeChild(s.root);
         if (Lampa.Player.opened()) Lampa.Player.close();
@@ -522,7 +568,7 @@ window.IptvPlayer = (function () {
     function onExternal() { if (st) close(); }                       // воспроизведение ушло во внешний плеер: наш экран не нужен
     function onDestroy() { if (st && st.started) close(); }          // штатный плеер закрыт (например, внешней кнопкой)
     function onToggle(e) {                                           // Лампа сама переключает контроллер на 'player': возвращаем наш
-        if (st && st.started && !st.native && e.name !== CTRL && /^player/.test(e.name)) setTimeout(function () { if (st && !st.native) Lampa.Controller.toggle(CTRL); }, 0);
+        if (st && st.started && e.name !== CTRL && /^player/.test(e.name)) setTimeout(function () { if (st) Lampa.Controller.toggle(CTRL); }, 0);
     }
     function isTouch() {
         if (Lampa.Platform && Lampa.Platform.tv && Lampa.Platform.tv()) return false;
@@ -536,7 +582,7 @@ window.IptvPlayer = (function () {
         list = list && list.indexOf(ch) >= 0 ? list : [ch];
         var touch = isTouch(), root = el('fp' + (touch ? ' fp--touch' : '')), info = el('fp-info'), main = el('fp-main'), body = el('fp-body'), line = el('fp-line');
         st = {
-            env: env, list: list, idx: list.indexOf(ch), root: root, info: info, touch: touch, shown: false, more: null, focus: 'guide', started: false, error: false, wait: false, paused: false, native: false, nativeTimer: null, retry: 0, q: '',
+            env: env, list: list, idx: list.indexOf(ch), root: root, info: info, touch: touch, shown: false, more: null, focus: 'guide', started: false, error: false, wait: false, paused: false, tracks: [], subs: [], size: (Lampa.Storage && Lampa.Storage.field && Lampa.Storage.field('player_size')) || 'default', retry: 0, q: '',
             prev: Lampa.Controller.enabled().name, tap: el('fp-tap'), osd: el('fp-osd'), car: el('fp-car'), logo: el('fp-logo'), chName: el('fp-ch'), badge: el('fp-badge'), qual: el('fp-badge fp-badge--q'),
             left: el('fp-left'), clock: el('fp-clock'), title: el('fp-title'), t0: document.createElement('span'), t1: document.createElement('span'), val: document.createElement('i'),
             next: el('fp-next'), moreBox: el('fp-more'), guideBox: el('fp-guide'), guide: null, arch: arch || null, btnEls: {}
@@ -574,10 +620,8 @@ window.IptvPlayer = (function () {
         Lampa.PlayerVideo.listener.follow('ended', onEnded);
         Lampa.PlayerVideo.listener.follow('pause', onPause);
         Lampa.PlayerVideo.listener.follow('play', onPlay);
-        if (Lampa.PlayerPanel && Lampa.PlayerPanel.listener) {
-            Lampa.PlayerPanel.listener.follow('hide', onPanelHide);
-            Lampa.PlayerPanel.listener.follow('visible', onPanelVisible);
-        }
+        Lampa.PlayerVideo.listener.follow('tracks', onTracks);
+        Lampa.PlayerVideo.listener.follow('subs', onSubs);
         st.tick = setInterval(function () { if (!st) return; if (st.guide) { if (++st.guide.tick % 30 === 0) renderGuide(); } else if (st.shown) renderInfo(); }, 1000);
         start();
         showInfo(true);

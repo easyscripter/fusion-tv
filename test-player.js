@@ -52,6 +52,7 @@ global.setTimeout = (f) => { timers.push(f); return timers.length; };
 global.clearTimeout = () => { };
 global.setInterval = () => 0;
 global.clearInterval = () => { };
+let lastSelect = null, panelBtns = {};
 const noop = { remove() { } };
 global.Lampa = {
     Controller: {
@@ -66,6 +67,7 @@ global.Lampa = {
     Keypad: { listener: { follow: (n, f) => { keys = f; }, remove: (n, f) => { if (keys === f) keys = null; } } },
     Noty: { show: (m) => log.push('noty:' + m) },
     Platform: { tv: () => false },
+    Select: { show: (opts) => { lastSelect = opts; curCtrl = 'select'; log.push('select:' + opts.title); } },
     Player: {
         listener: { follow: (n, f) => { PH[n] = f; }, remove: (n, f) => { if (PH[n] === f) delete PH[n]; } },
         opened: () => opened,
@@ -74,16 +76,22 @@ global.Lampa = {
         runas() { }
     },
     PlayerPanel: {
-        show: (on) => { panelVisible = on !== false; panelShown++; log.push('panel:' + panelVisible); },
-        visible: () => panelVisible,
-        listener: {
-            follow: (n, f) => { PPH[n] = f; },
-            remove: (n, f) => { if (PPH[n] === f) delete PPH[n]; }
-        }
+        render: () => ({
+            find: (sel) => {
+                const b = panelBtns[sel];
+                if (!b) return { length: 0 };
+                return {
+                    length: 1,
+                    hasClass: (c) => !!b.hidden && c === 'hide',
+                    trigger: (ev) => { log.push('panelBtn:' + sel + ':' + ev); if (b.onTrigger) b.onTrigger(); }
+                };
+            }
+        })
     },
     PlayerVideo: {
         listener: { follow: (n, f) => { H[n] = f; }, remove: (n, f) => { if (H[n] === f) delete H[n]; } },
         video: () => videoObj,
+        size: (v) => log.push('size:' + v),
         playpause: () => {
             log.push('playpause');
             if (videoObj) {
@@ -110,7 +118,7 @@ global.Lampa = {
         destroy() { },
         url: (u) => log.push('url ' + u)
     },
-    Storage: { field: () => '' }
+    Storage: { field: () => '', set: (k, v) => log.push('set:' + k + '=' + v) }
 };
 vm.runInThisContext(fs.readFileSync(path.join(__dirname, 'player.js'), 'utf8'));
 const IP = global.window.IptvPlayer || global.IptvPlayer;
@@ -128,7 +136,7 @@ function env(extra) {
 function run(start, fn, arch) {
     log.length = 0; toggled = []; opened = false; curCtrl = 'prev';
     videoObj = { currentTime: 5, paused: false };
-    panelVisible = false; panelShown = 0; timers.length = 0;
+    lastSelect = null; panelBtns = {}; timers.length = 0;
     IP.open(start, [A, B, E], env(), arch);
     try { fn(); } finally { IP.close(); }
     return log.slice();
@@ -173,7 +181,7 @@ l = run(A, () => { H.error({ fatal: false }); flush(); });
 assert.deepStrictEqual(l, ['play live1']);
 
 // избранное: кнопка ♥ и жёлтая клавиша
-l = run(A, () => { for (let i = 0; i < 4; i++) ctrl.right(); ctrl.enter(); keys({ code: 405 }); });
+l = run(A, () => { for (let i = 0; i < 7; i++) ctrl.right(); ctrl.enter(); keys({ code: 405 }); });
 assert.deepStrictEqual(l, ['play live1', 'noty:Канал добавлен в избранное', 'noty:Канал убран из избранного']);
 
 // красная кнопка открывает и закрывает гид; цифры и CH+ переключают каналы
@@ -251,91 +259,78 @@ assert.strictEqual(toggled[toggled.length - 1], 'prev');
     Lampa.PlayerVideo.play = origPlay;
 }
 
-// R02, R03, R04, R06i: кнопка «Плеер» -> штатная панель Lampa (st.native), отсутствие конфликтов фокуса/клавиш, возврат и закрытие
+// R02, R03, R04, R06i: кнопки «Аудио», «Субтитры», «Масштаб» прямо в плашке FusionTV (триггер .player-panel__* + fallback через Lampa.Select / PlayerVideo)
 {
     const btnByText = (t) => findCls(document.body, 'fp-btn').find((b) => b.textContent === t || b.innerHTML === t);
-    const rootEl = () => findCls(document.body, 'fp')[0];
-    const guideEl = () => findCls(document.body, 'fp-guide')[0];
 
-    // вход в штатную панель, отсутствие перехвата фокуса и клавиш, возврат по PlayerPanel hide/visible
+    // 1. Аудиодорожки: без дорожек -> Noty; с дорожками из PlayerVideo.listener('tracks') -> Select и переключение
     l = run(A, () => {
-        const b = btnByText('Плеер');
-        assert.ok(b, 'в плашке должна быть кнопка «Плеер»');
-        assert.strictEqual(document.body.classList.contains('fp-open'), true);
+        const b = btnByText('Аудио');
+        assert.ok(b, 'в плашке должна быть кнопка «Аудио»');
         b.onclick();
-        assert.strictEqual(document.body.classList.contains('fp-open'), false, 'fp-open должен сниматься в режиме штатной панели');
-        assert.strictEqual(rootEl().style.display, 'none', 'оверлей FusionTV должен скрываться в режиме штатной панели');
-        assert.strictEqual(curCtrl, 'player', 'фокус должен перейти на контроллер player');
-        assert.strictEqual(panelVisible, true, 'должен вызываться Lampa.PlayerPanel.show(true)');
-        // onToggle не отбирает фокус у player и дочернего select (выбор аудиодорожки/субтитров/масштаба)
-        flush();
-        assert.strictEqual(curCtrl, 'player');
-        Lampa.Controller.toggle('select');
-        flush();
-        assert.strictEqual(curCtrl, 'select');
-        // скрытие панели во время открытого select не возвращает iptv_player
-        PPH.hide();
-        assert.strictEqual(curCtrl, 'select');
-        assert.strictEqual(document.body.classList.contains('fp-open'), false);
-        // горячие клавиши FusionTV (цифры, CH+, избранное, инфо, пауза) не срабатывают в native
-        const beforeLog = log.length;
-        keys({ code: 49 }); keys({ code: 427 }); keys({ code: 405 }); keys({ code: 457 }); keys({ code: 32 });
-        flush();
-        assert.strictEqual(log.length, beforeLog, 'горячие клавиши FusionTV не должны срабатывать в режиме штатной панели');
-        // возврат из select на player и скрытие панели -> возврат в iptv_player
-        Lampa.Controller.toggle('player');
-        panelVisible = false;
-        PPH.visible({ status: false });
-        assert.strictEqual(document.body.classList.contains('fp-open'), true, 'fp-open должен восстановиться после скрытия панели');
-        assert.strictEqual(rootEl().style.display, '', 'оверлей должен стать видимым после скрытия панели');
-        assert.strictEqual(curCtrl, 'iptv_player');
-    });
-    assert.ok(l.includes('panel:true'));
-
-    // страховочный возврат по Back, когда панель скрылась, но плеер остался открыт
-    run(A, () => {
-        btnByText('Плеер').onclick();
-        panelVisible = false;
-        keys({ code: 27 });
-        flush();
-        assert.strictEqual(document.body.classList.contains('fp-open'), true);
+        assert.ok(log.includes('noty:Нет доступных аудиодорожек'));
+        const tracks = [{ name: 'Русский', selected: true }, { name: 'English', selected: false }];
+        H.tracks({ tracks });
+        b.onclick();
+        assert.ok(lastSelect && lastSelect.title === 'Аудиодорожка');
+        assert.strictEqual(lastSelect.items.length, 2);
+        // пока открыт Select, горячие клавиши FusionTV (цифры, CH+, пауза) не перехватываются
+        const before = log.length;
+        keys({ code: 49 }); keys({ code: 427 }); keys({ code: 32 });
+        assert.strictEqual(log.length, before);
+        lastSelect.onSelect(lastSelect.items[1]);
+        assert.strictEqual(tracks[0].selected, false);
+        assert.strictEqual(tracks[1].selected, true);
         assert.strictEqual(curCtrl, 'iptv_player');
     });
 
-    // клавиша «Гид» в режиме штатной панели возвращает IptvPlayer и открывает гид
+    // 2. Субтитры: без субтитров -> Noty; с субтитрами -> Select с пунктом «Выключить» и переключением
     run(A, () => {
-        btnByText('Плеер').onclick();
-        keys({ code: 403 });
-        assert.strictEqual(document.body.classList.contains('fp-open'), true);
-        assert.strictEqual(rootEl().style.display, '');
+        const b = btnByText('Субтитры');
+        assert.ok(b, 'в плашке должна быть кнопка «Субтитры»');
+        b.onclick();
+        assert.ok(log.includes('noty:Нет доступных субтитров'));
+        const subs = [{ label: 'RU', selected: false, mode: 'disabled' }];
+        H.subs({ subs });
+        b.onclick();
+        assert.ok(lastSelect && lastSelect.title === 'Субтитры');
+        assert.strictEqual(lastSelect.items[0].title, 'Выключить');
+        lastSelect.onSelect(lastSelect.items[1]);
+        assert.strictEqual(subs[0].selected, true);
+        assert.strictEqual(subs[0].mode, 'showing');
         assert.strictEqual(curCtrl, 'iptv_player');
-        assert.strictEqual(guideEl().style.display, 'flex');
+        b.onclick();
+        lastSelect.onSelect(lastSelect.items[0]);
+        assert.strictEqual(subs[0].selected, false);
+        assert.strictEqual(subs[0].mode, 'disabled');
     });
 
-    // destroy во время st.native корректно закрывает IptvPlayer и снимает подписки PlayerPanel
-    run(A, () => {
-        btnByText('Плеер').onclick();
-        PH.destroy();
-        assert.strictEqual(PPH.hide, undefined, 'подписка PlayerPanel hide должна сниматься при закрытии');
-        assert.strictEqual(PPH.visible, undefined, 'подписка PlayerPanel visible должна сниматься при закрытии');
-        assert.strictEqual(curCtrl, 'prev');
+    // 3. Масштаб экрана: Select -> Lampa.PlayerVideo.size + Storage.set + возврат контроллера
+    l = run(A, () => {
+        const b = btnByText('Масштаб');
+        assert.ok(b, 'в плашке должна быть кнопка «Масштаб»');
+        b.onclick();
+        assert.ok(lastSelect && lastSelect.title === 'Масштаб экрана');
+        const cover = lastSelect.items.find((x) => x.val === 'cover');
+        assert.ok(cover);
+        lastSelect.onSelect(cover);
+        assert.strictEqual(curCtrl, 'iptv_player');
     });
+    assert.ok(l.includes('size:cover'));
+    assert.ok(l.includes('set:player_size=cover'));
 
-    // работа без Lampa.PlayerPanel не падает
-    const origPP = Lampa.PlayerPanel;
-    Lampa.PlayerPanel = undefined;
-    run(A, () => {
-        assert.doesNotThrow(() => {
-            btnByText('Плеер').onclick();
-            assert.strictEqual(document.body.classList.contains('fp-open'), false);
-            assert.strictEqual(curCtrl, 'player');
-            keys({ code: 27 });
-            flush();
-            assert.strictEqual(document.body.classList.contains('fp-open'), true);
-            assert.strictEqual(curCtrl, 'iptv_player');
-        });
+    // 4. При наличии видимых кнопок в Lampa.PlayerPanel триггерит их напрямую (hover:enter)
+    l = run(A, () => {
+        panelBtns['.player-panel__tracks'] = { hidden: false };
+        panelBtns['.player-panel__subs'] = { hidden: false };
+        panelBtns['.player-panel__size'] = { hidden: false };
+        btnByText('Аудио').onclick();
+        ctrl.enter(); btnByText('Субтитры').onclick();
+        ctrl.enter(); btnByText('Масштаб').onclick();
     });
-    Lampa.PlayerPanel = origPP;
+    assert.ok(l.includes('panelBtn:.player-panel__tracks:hover:enter'));
+    assert.ok(l.includes('panelBtn:.player-panel__subs:hover:enter'));
+    assert.ok(l.includes('panelBtn:.player-panel__size:hover:enter'));
 }
 
 // R05: IptvPlayer.open(ch, list, env, arch) сразу стартует в архивном режиме с бейджем, кнопкой «Эфир», перемоткой и автопереходом по ended

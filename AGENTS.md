@@ -6,7 +6,7 @@ IPTV-плагин для Lampa (M3U, EPG, архив, избранное, спо
 ## Точки входа
 
 - `core.js`, `sport-core.js` — парсеры M3U/XMLTV/архива и спорт-источников (`window.IptvCore`, `window.SportCore`, `module.exports` для Node).
-- `player.js` — оверлей эфира и архива (`window.IptvPlayer`: `open(ch, list, env, arch)`, `close()`), контроллер `iptv_player` и режим штатной панели (`st.native`).
+- `player.js` — оверлей эфира и архива (`window.IptvPlayer`: `open(ch, list, env, arch)`, `close()`), контроллер `iptv_player`, пауза/плей и выбор аудиодорожки, субтитров и масштаба экрана прямо из плашки.
 - `sport.js` — экран спорт-центра (`fusion_sport`) и мост `window.FusionSport`.
 - `ui.js` — экран плагина (`iptv_lite`), настройки (`iptv_lite*`), IndexedDB-кэш EPG и мост `window.FusionIptv` (`playLive`, `playArchive`, `archiveMenu`, `watch`).
 - `home.js` — строки спорт-матчей, избранного и недавних каналов на главной Lampa (`Lampa.ContentRows`, `window.IptvHome`).
@@ -28,8 +28,8 @@ IPTV-плагин для Lampa (M3U, EPG, архив, избранное, спо
 - Строгий ES5 во всех исходниках (`var`, `function`, `+`; без `let`/`const`/стрелок/`class`/шаблонных строк/`async`/`await`) ради старых ТВ-браузеров.
 - `iptv.js` — артефакт сборки; вручную не править, после изменений пересобирать через `sh build.sh`.
 - Архив запускается только через `IptvPlayer.open(ch, list, env, arch)` (`playArchive` → `playLive(ch, ..., list[i])`): прямой вызов `Lampa.Player.play` в обход `IptvPlayer` ломает единый экран и падает в `test-home.js`.
-- В `player.js` класс `fp-open` на `document.body` скрывает штатные оверлеи Lampa; `enterNative` ставит `st.native = true`, снимает `fp-open`, скрывает `st.root` и переключает контроллер на `'player'`, а `exitNative` возвращает `fp-open`, `st.root` и `iptv_player` (подписчик `onToggle` при `!st.native` насильно возвращает `iptv_player` при перехвате `'player*'`).
-- В `st.native` закрытие по `onPanelHide` игнорируется, пока активен контроллер `select`/`modal`/`input`; `IptvPlayer.close()` обязан снять `fp-open`, `PlayerPanel.listener` (`hide`/`visible`), `PlayerVideo.listener` (`pause`/`play` и др.) и `Controller.listener` (`toggle`).
+- В `player.js` класс `fp-open` на `document.body` скрывает штатные оверлеи Lampa; кнопки «Аудио», «Субтитры» и «Масштаб» в плашке сначала пробуют триггерить `hover:enter` на `.player-panel__tracks` / `.player-panel__subs` / `.player-panel__size` (если кнопка есть и не `.hide`), а при отсутствии открывают собственный `Lampa.Select.show` по событиям `PlayerVideo` (`tracks`/`subs`), `video().audioTracks`/`textTracks` и `Lampa.PlayerVideo.size`.
+- Пока открыт `Lampa.Select` (контроллер `select`/`modal`/`input`), `onKey` в `player.js` не перехватывает клавиши, а после закрытия `onToggle` возвращает фокус на `iptv_player`; `IptvPlayer.close()` обязан снять `fp-open`, все подписки `PlayerVideo.listener` (`pause`/`play`/`tracks`/`subs` и др.) и `Controller.listener` (`toggle`).
 - Пауза в `IptvPlayer` синхронизируется по событиям `PlayerVideo` `pause`/`play`, а `togglePause(want)` пробует `PlayerVideo.playpause` / `play` с фоллбэком на `video().play`/`pause` через флаг `pauseEv`.
 - При смене настроек без открытого экрана плагина (`!S.refresh`) `applyOffscreen(rl)` при смене URL сбрасывает `S.raw`, `S.channels` и `readyP = null`, иначе обновляет `S.channels` через `applyFilters()`.
 - `window.FusionIptv.ready()` сбрасывает `readyP = null` и при успехе, и при ошибке, чтобы следующий заход мог повторить загрузку.
