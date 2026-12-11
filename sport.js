@@ -660,7 +660,8 @@
             cfg.teams.forEach(function (t) { if (t && t.lg && lgIds.indexOf(t.lg) < 0) lgIds.push(t.lg); });
             if (!lgIds.length) return Promise.resolve([]);
             var today = SC.dayStart(now());
-            return SC.loadLeagues(DEPS, lgIds, { back: 0, fwd: 0 }).then(function (r) {
+            // back: 1 и fwd: 1 нужны из-за разницы часовых поясов (например, матчи НХЛ/НБА в 03:00–06:00 МСК лежат в вчерашней дате ESPN)
+            return SC.loadLeagues(DEPS, lgIds, { back: 1, fwd: 1 }).then(function (r) {
                 var list = (r && r.events || []).filter(function (e) {
                     return e && SC.isFav(e, cfg.teams) && (SC.dayStart(e.start) === today || (e.tour && e.state === 'in'));
                 });

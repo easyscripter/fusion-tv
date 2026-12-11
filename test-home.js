@@ -734,6 +734,68 @@ async function testSportTodayRow() {
 
     r.onMore();
     assert.strictEqual(sportOpened, 1);
+
+    // Проверяем мост window.FusionSport из sport.js: back >= 1 для учёта часовых поясов ESPN (НХЛ/НБА ночью по МСК)
+    const $s = makeJq();
+    let capturedOpts = null;
+    const sportStore = {
+        fusion_sport_cfg: {
+            sports: ['hockey'],
+            leagues: ['e:hockey/nhl'],
+            teams: [{ lg: 'e:hockey/nhl', id: '26', name: 'Florida Panthers', logo: '' }]
+        }
+    };
+    const nowT = Math.floor(Date.now() / 1000);
+    const today0 = require('./sport-core.js').dayStart(nowT);
+    const sportCtx = {
+        window: {},
+        $: $s,
+        Promise: Promise,
+        Date: Date,
+        Math: Math,
+        Array: Array,
+        Object: Object,
+        String: String,
+        JSON: JSON,
+        setTimeout: setTimeout,
+        clearTimeout: clearTimeout,
+        setInterval: () => 0,
+        clearInterval: () => { },
+        appready: true,
+        SportCore: Object.assign({}, require('./sport-core.js'), {
+            loadLeagues(deps, ids, opts) {
+                capturedOpts = opts;
+                return Promise.resolve({
+                    events: [{
+                        id: 'nhl1', lg: 'e:hockey/nhl', name: 'Florida Panthers — Pittsburgh Penguins',
+                        state: 'post', status: 'Завершён', start: today0 + 3 * 3600,
+                        home: { id: '26', name: 'Florida Panthers', logo: '', score: '2' },
+                        away: { id: '16', name: 'Pittsburgh Penguins', logo: '', score: '0' },
+                        tv: [], venue: ''
+                    }]
+                });
+            }
+        }),
+        Lampa: {
+            Storage: {
+                get(k, def) { return Object.prototype.hasOwnProperty.call(sportStore, k) ? sportStore[k] : def; },
+                set(k, v) { sportStore[k] = v; }
+            },
+            Component: { add() { } },
+            Listener: { follow() { } },
+            Activity: { push() { } },
+            Controller: { enabled: () => ({ name: 'content' }), toggle() { } },
+            Noty: { show() { } },
+            Select: { show() { } }
+        }
+    };
+    sportCtx.window = sportCtx;
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'sport.js'), 'utf8'), sportCtx);
+    assert.ok(sportCtx.FusionSport && sportCtx.FusionSport.hasFavTeams());
+    const evs = await sportCtx.FusionSport.todayFavEvents();
+    assert.ok(capturedOpts && capturedOpts.back >= 1 && capturedOpts.fwd >= 1, 'todayFavEvents должен запрашивать back>=1 и fwd>=1 из-за часовых поясов ESPN');
+    assert.strictEqual(evs.length, 1);
+    assert.strictEqual(evs[0].id, 'nhl1');
 }
 
 Promise.resolve()
