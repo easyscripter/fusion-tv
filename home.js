@@ -101,6 +101,7 @@
                 if (!el) card.create();
                 return js ? el[0] : el;
             },
+            visible: function () { },
             destroy: function () {
                 if (el) {
                     el.remove();
@@ -129,16 +130,24 @@
                 Promise.resolve(p).then(function () {
                     var list = kind === 'fav' ? api.favChannels() : api.recentChannels();
                     if (!list || !list.length) return done({ results: [] });
+                    var items = list.map(function (ch) {
+                        return {
+                            name: ch.name,
+                            title: ch.name,
+                            params: {
+                                createInstance: function () {
+                                    return buildCard(ch, list);
+                                }
+                            }
+                        };
+                    });
                     done({
                         title: title,
-                        results: list,
+                        results: items,
                         params: {
                             items: {
                                 view: 12,
                                 mapping: 'line'
-                            },
-                            createInstance: function (ch) {
-                                return buildCard(ch, list);
                             }
                         },
                         onMore: function () {

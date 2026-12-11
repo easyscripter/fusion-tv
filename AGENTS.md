@@ -25,6 +25,7 @@ IPTV-плагин для Lampa (M3U, EPG, архив, избранное, спо
 - `iptv.js` — артефакт сборки; вручную не править, после изменений пересобирать через `sh build.sh`.
 - При смене настроек без открытого экрана плагина (`!S.refresh`) `applyOffscreen(rl)` при смене URL сбрасывает `S.raw`, `S.channels` и `readyP = null`, иначе обновляет `S.channels` через `applyFilters()` — нельзя оставлять устаревший список для `window.FusionIptv`.
 - `window.FusionIptv.ready()` сбрасывает `readyP = null` и при успехе, и при ошибке, чтобы следующий заход мог повторить загрузку.
+- В `Lampa.ContentRows` `params.createInstance` на объекте строки заменяет саму `Line`; кастомные карточки задаются через `results[i].params.createInstance`.
 
 ## Как здесь работает Autopilot
 

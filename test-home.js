@@ -314,12 +314,17 @@ async function testRowCallbacks() {
     r = await callRow(rows[0]);
     assert.strictEqual(r.results.length, 0);
 
-    // успех с каналами -> title, results, createInstance, onMore
+    // успех с каналами -> title, results, createInstance на элементе (не на строке!), onMore
     favList = [{ id: 'f1', name: 'Fav 1', url: 'http://f1' }];
     r = await callRow(rows[0]);
     assert.strictEqual(r.title, 'FusionTV — Избранное');
     assert.strictEqual(r.results.length, 1);
-    assert.strictEqual(typeof r.params.createInstance, 'function');
+    assert.strictEqual(r.params.createInstance, undefined, 'createInstance не должен быть на params строки (иначе Lampa заменит Line вместо Card)');
+    assert.strictEqual(typeof r.results[0].params.createInstance, 'function');
+    const inst = r.results[0].params.createInstance(r.results[0]);
+    inst.create();
+    assert.strictEqual(typeof inst.visible, 'function');
+    assert.ok(inst.render(true).hasClass('iptvh-card'));
     r.onMore();
     assert.strictEqual(openedPlugin, 1);
 }
