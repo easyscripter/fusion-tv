@@ -1,31 +1,39 @@
 <!-- autopilot:start -->
 # FusionTV — IPTV-плагин для Lampa
 
-IPTV-плагин для Lampa (M3U, EPG, архив, избранное, спорт-центр, QR-ввод) без npm-зависимостей.
+IPTV-плагин для Lampa (M3U, EPG, архив, избранное, спорт-центр, QR-ввод) на Vanilla JS (ES5) без npm-зависимостей.
 
 ## Точки входа
 
-- `core.js`, `sport-core.js` — парсеры M3U/XMLTV/архива и спорт-источников (`window.IptvCore`, `window.SportCore` и `module.exports` для Node).
-- `player.js`, `sport.js` — экран плеера эфира/архива (`window.IptvPlayer`) и интерфейс спорт-центра.
-- `ui.js` — экран плагина, настройки Lampa (`iptv_lite*`), IndexedDB-кэш EPG и мост `window.FusionIptv`.
-- `home.js` — строки избранного и недавних каналов на главной Lampa (`Lampa.ContentRows`, `window.IptvHome`).
-- `build.sh` — сборка `vendor/qrcode.js`, `CHANGELOG.md` (верхний `##` задаёт версию) и исходников в `iptv.js`.
+- `core.js`, `sport-core.js` — парсеры M3U/XMLTV/архива и спорт-источников (`window.IptvCore`, `window.SportCore`, `module.exports` для Node).
+- `player.js` — оверлей эфира и архива (`window.IptvPlayer`: `open(ch, list, env, arch)`, `close()`), контроллер `iptv_player` и режим штатной панели (`st.native`).
+- `sport.js` — экран спорт-центра (`fusion_sport`) и мост `window.FusionSport`.
+- `ui.js` — экран плагина (`iptv_lite`), настройки (`iptv_lite*`), IndexedDB-кэш EPG и мост `window.FusionIptv` (`playLive`, `playArchive`, `archiveMenu`, `watch`).
+- `home.js` — строки спорт-матчей, избранного и недавних каналов на главной Lampa (`Lampa.ContentRows`, `window.IptvHome`).
+- `send.html`, `vendor/qrcode.js`, `CHANGELOG.md` — веб-отправитель ссылок для QR-ввода, QR-библиотека и источник версии (верхний `##`).
+- `build.sh` — сборка `vendor/qrcode.js`, `CHANGELOG.md` и всех исходников (`core.js`..`home.js`) в единый `iptv.js`.
 
 ## Команды
 
 | Команда | Что делает |
 |---------|------------|
-| `sh build.sh` | Собрать `iptv.js` из исходников и проверить синтаксис (`node --check`) |
-| `node test.js && node test-player.js && node test-sport.js && node test-home.js` | Запустить все тесты (ядро, плеер, спорт-центр, главная) |
-| `node test-home.js` | Запустить только тест главной страницы |
+| `sh build.sh` | Собрать `iptv.js` и проверить синтаксис (`node --check iptv.js`) → `built iptv.js (311296 bytes)` |
+| `node test.js && node test-player.js && node test-sport.js && node test-home.js` | Прогнать все автотесты (ядро + `test-mem.js`, плеер, спорт-центр, главная) → `synthetic ok`, `player ok`, `sport tests ok`, `home ok` |
+| `node test-player.js` | Одиночный тест плеера (`IptvPlayer`, пауза, `st.native`, архив) |
+| `node test-home.js` | Одиночный тест главной страницы и маршрутизации `watch`/`archiveMenu` → `IptvPlayer.open` |
+| `sh build.sh && node test.js && node test-player.js && node test-sport.js && node test-home.js` | Полная сборка и прогон всех тестов одной командой |
 
 ## Подводные камни
 
 - Строгий ES5 во всех исходниках (`var`, `function`, `+`; без `let`/`const`/стрелок/`class`/шаблонных строк/`async`/`await`) ради старых ТВ-браузеров.
 - `iptv.js` — артефакт сборки; вручную не править, после изменений пересобирать через `sh build.sh`.
-- При смене настроек без открытого экрана плагина (`!S.refresh`) `applyOffscreen(rl)` при смене URL сбрасывает `S.raw`, `S.channels` и `readyP = null`, иначе обновляет `S.channels` через `applyFilters()` — нельзя оставлять устаревший список для `window.FusionIptv`.
+- Архив запускается только через `IptvPlayer.open(ch, list, env, arch)` (`playArchive` → `playLive(ch, ..., list[i])`): прямой вызов `Lampa.Player.play` в обход `IptvPlayer` ломает единый экран и падает в `test-home.js`.
+- В `player.js` класс `fp-open` на `document.body` скрывает штатные оверлеи Lampa; `enterNative` ставит `st.native = true`, снимает `fp-open`, скрывает `st.root` и переключает контроллер на `'player'`, а `exitNative` возвращает `fp-open`, `st.root` и `iptv_player` (подписчик `onToggle` при `!st.native` насильно возвращает `iptv_player` при перехвате `'player*'`).
+- В `st.native` закрытие по `onPanelHide` игнорируется, пока активен контроллер `select`/`modal`/`input`; `IptvPlayer.close()` обязан снять `fp-open`, `PlayerPanel.listener` (`hide`/`visible`), `PlayerVideo.listener` (`pause`/`play` и др.) и `Controller.listener` (`toggle`).
+- Пауза в `IptvPlayer` синхронизируется по событиям `PlayerVideo` `pause`/`play`, а `togglePause(want)` пробует `PlayerVideo.playpause` / `play` с фоллбэком на `video().play`/`pause` через флаг `pauseEv`.
+- При смене настроек без открытого экрана плагина (`!S.refresh`) `applyOffscreen(rl)` при смене URL сбрасывает `S.raw`, `S.channels` и `readyP = null`, иначе обновляет `S.channels` через `applyFilters()`.
 - `window.FusionIptv.ready()` сбрасывает `readyP = null` и при успехе, и при ошибке, чтобы следующий заход мог повторить загрузку.
-- В `Lampa.ContentRows` `params.createInstance` на объекте строки заменяет саму `Line`; кастомные карточки задаются через `results[i].params.createInstance` и обязаны иметь метод `use()` (его вызывает `Main` в `onInstance`).
+- В `Lampa.ContentRows` `params.createInstance` на объекте строки заменяет саму `Line`; кастомные карточки задаются через `results[i].params.createInstance` и обязаны иметь метод `use()`.
 
 ## Как здесь работает Autopilot
 

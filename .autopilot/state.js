@@ -2,7 +2,7 @@ window.STATE =
 {
   "version": 2,
   "slug": "player-panel-archive",
-  "dir": "2026-12-11-player-panel-archive--wip",
+  "dir": "2026-12-11-player-panel-archive",
   "title": "Панель плеера Lampa и единый плеер для архива",
   "mode": "semi",
   "depth": "normal",
@@ -11,10 +11,10 @@ window.STATE =
   "memoryFile": "AGENTS.md",
   "memoryOwner": "autopilot",
   "skillDir": "/Users/mac/.gemini/config/skills/autopilot",
-  "baseCommit": null,
+  "baseCommit": "5b3f936",
   "startedAt": "2026-12-11T20:45:22+03:00",
-  "updatedAt": "2026-12-11T20:53:31+03:00",
-  "finishedAt": null,
+  "updatedAt": "2026-12-11T21:12:14+03:00",
+  "finishedAt": "2026-12-11T21:12:14+03:00",
   "stages": [
     {
       "id": "preflight",
@@ -42,26 +42,33 @@ window.STATE =
     },
     {
       "id": "plan",
-      "status": "active",
-      "startedAt": "2026-12-11T20:53:11+03:00"
+      "status": "done",
+      "startedAt": "2026-12-11T20:53:11+03:00",
+      "finishedAt": "2026-12-11T20:54:17+03:00"
     },
     {
       "id": "build",
-      "status": "pending"
+      "status": "done",
+      "startedAt": "2026-12-11T20:54:17+03:00",
+      "finishedAt": "2026-12-11T20:59:00+03:00"
     },
     {
       "id": "review",
-      "status": "pending"
+      "status": "done",
+      "startedAt": "2026-12-11T20:59:00+03:00",
+      "finishedAt": "2026-12-11T21:00:48+03:00"
     },
     {
       "id": "final",
-      "status": "pending"
+      "status": "done",
+      "startedAt": "2026-12-11T21:00:48+03:00",
+      "finishedAt": "2026-12-11T21:12:14+03:00"
     }
   ],
   "requirements": {
     "total": 6,
-    "done": 0,
-    "inTicket": 6,
+    "done": 6,
+    "inTicket": 0,
     "inSpec": 0,
     "placeholder": 0,
     "deferred": 0,
@@ -90,12 +97,22 @@ window.STATE =
       ],
       "review": "нет",
       "model": "сильная",
-      "status": "pending",
+      "status": "done",
       "retries": 0,
-      "repairs": 0
+      "repairs": 0,
+      "startedAt": "2026-12-11T20:54:22+03:00",
+      "finishedAt": "2026-12-11T20:58:55+03:00",
+      "tests": {
+        "passed": 4,
+        "failed": 0
+      },
+      "commit": "7deed71"
     }
   ],
-  "tests": null,
+  "tests": {
+    "passed": 4,
+    "failed": 0
+  },
   "debt": {
     "placeholders": [],
     "assumptions": [],
@@ -109,7 +126,11 @@ window.STATE =
     "items": []
   },
   "concerns": [],
-  "blind": null,
+  "blind": {
+    "checked": 6,
+    "matched": 6,
+    "mismatches": []
+  },
   "beats": [
     "2026-12-11T20:45:22+03:00",
     "2026-12-11T20:45:42+03:00",
@@ -121,9 +142,18 @@ window.STATE =
     "2026-12-11T20:53:11+03:00",
     "2026-12-11T20:53:16+03:00",
     "2026-12-11T20:53:26+03:00",
-    "2026-12-11T20:53:31+03:00"
+    "2026-12-11T20:53:31+03:00",
+    "2026-12-11T20:54:11+03:00",
+    "2026-12-11T20:54:17+03:00",
+    "2026-12-11T20:54:22+03:00",
+    "2026-12-11T20:58:55+03:00",
+    "2026-12-11T20:59:00+03:00",
+    "2026-12-11T21:00:48+03:00",
+    "2026-12-11T21:11:03+03:00",
+    "2026-12-11T21:11:28+03:00",
+    "2026-12-11T21:12:14+03:00"
   ],
-  "rev": 12,
+  "rev": 21,
   "waiting": null,
   "waits": [
     {
@@ -213,38 +243,96 @@ window.STATE =
       "g": "G3",
       "ok": true,
       "problems": 0
+    },
+    {
+      "t": "2026-12-11T20:54:17+03:00",
+      "k": "stage",
+      "id": "build",
+      "act": "start"
+    },
+    {
+      "t": "2026-12-11T20:54:22+03:00",
+      "k": "ticket",
+      "ids": [
+        "01"
+      ],
+      "act": "start"
+    },
+    {
+      "t": "2026-12-11T20:58:55+03:00",
+      "k": "ticket",
+      "ids": [
+        "01"
+      ],
+      "act": "done",
+      "tests": {
+        "passed": 4,
+        "failed": 0
+      }
+    },
+    {
+      "t": "2026-12-11T20:59:00+03:00",
+      "k": "stage",
+      "id": "review",
+      "act": "start"
+    },
+    {
+      "t": "2026-12-11T21:00:48+03:00",
+      "k": "stage",
+      "id": "final",
+      "act": "start"
+    },
+    {
+      "t": "2026-12-11T21:11:03+03:00",
+      "k": "gate",
+      "g": "G4",
+      "ok": true,
+      "checked": 6,
+      "matched": 6
+    },
+    {
+      "t": "2026-12-11T21:11:28+03:00",
+      "k": "tests",
+      "passed": 4,
+      "failed": 0
+    },
+    {
+      "t": "2026-12-11T21:12:14+03:00",
+      "k": "finish",
+      "result": "В IptvPlayer добавлены пауза/плей и временный показ штатной панели Lampa, а запуск архива из всех точек переведён на IptvPlayer",
+      "problems": 0
     }
   ],
   "reqList": [
     {
       "id": "R01",
       "text": "«Скрытая панель Lampa в player.js:12 (.fp-open .player-panel { display: none!important }): из-за этого в FusionTV сейчас нет паузы/плей (даже в архиве)»",
-      "status": "in-ticket"
+      "status": "done"
     },
     {
       "id": "R02",
       "text": "«выбора аудиодорожки»",
-      "status": "in-ticket"
+      "status": "done"
     },
     {
       "id": "R03",
       "text": "«субтитров»",
-      "status": "in-ticket"
+      "status": "done"
     },
     {
       "id": "R04",
       "text": "«и масштаба экрана (zoom/aspect), хотя Lampa.PlayerVideo всё это умеет»",
-      "status": "in-ticket"
+      "status": "done"
     },
     {
       "id": "R05",
       "text": "«запуск архива из основного таймлайна или Спорт-центра (playArchive) открывает штатный плеер Lampa без IptvPlayer (без гида и переключения каналов), а из гида внутри плеера — открывает IptvPlayer»",
-      "status": "in-ticket"
+      "status": "done"
     },
     {
       "id": "R06i",
       "text": "(подразумевается) согласованная работа пульта, клавиш и оверлеев IptvPlayer (инфо-бар, гид, переключение каналов, Back) вместе с панелью/контролами Lampa без конфликтов фокуса и визуального перекрытия",
-      "status": "in-ticket"
+      "status": "done"
     }
   ],
   "gates": {
@@ -265,7 +353,14 @@ window.STATE =
       "ok": true,
       "at": "2026-12-11T20:53:31+03:00",
       "problems": 0
+    },
+    "G4": {
+      "ok": true,
+      "at": "2026-12-11T21:11:03+03:00",
+      "checked": 6,
+      "matched": 6
     }
   },
-  "result": null
+  "result": "В IptvPlayer добавлены пауза/плей и временный показ штатной панели Lampa, а запуск архива из всех точек переведён на IptvPlayer",
+  "blindRounds": 1
 }

@@ -35,3 +35,7 @@
 ### Тестовые швы
 - `test-player.js`: расширенные моки `Lampa.PlayerVideo` (`playpause`, `pause`, `play`, события `pause`/`play`, `video().paused`), `Lampa.PlayerPanel` (`show`, `visible`, `listener`), `Lampa.Controller` (`enabled`, `toggle`, `listener` для проверки `onToggle`) — тестируют паузу/плей, клавиши пульта, вход/выход из штатной панели Lampa, отсутствие конфликтов фокуса/клавиш и старт `IptvPlayer.open(..., arch)`.
 - `test-home.js` (или отдельный блок в `test-player.js` / `test-home.js`): проверка, что `FusionIptv.watch(ch, pastProg)` и `playArchive` вызывают `IptvPlayer.open` с 4-м аргументом `arch`, а не `Lampa.Player.play` напрямую.
+
+## Построено тасками
+
+- T01: `IptvPlayer.open(ch, list, env, arch?)`, `IptvPlayer.close()`; `ui.js` (`playArchive` / `playLive` / `archiveMenu` / `fillTl` / `FusionIptv.watch`) переведены на `IptvPlayer.open`.
