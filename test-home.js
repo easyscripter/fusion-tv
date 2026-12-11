@@ -798,12 +798,131 @@ async function testSportTodayRow() {
     assert.strictEqual(evs[0].id, 'nhl1');
 }
 
+// 9. Единый плеер IptvPlayer для всех запусков архива (FusionIptv.watch и cardMenu -> Архив)
+async function testUnifiedArchive() {
+    const $ = makeJq();
+    const store = { iptv_lite_url: 'https://example.com/list.m3u8' };
+    const playerOpens = [];
+    let directPlayerCalls = 0;
+    let selectOpts = null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const pastProg = [nowSec - 3600, nowSec - 1800, 'Прошедший матч', 'Описание'];
+    const liveProg = [nowSec - 1800, nowSec + 1800, 'Прямой эфир', ''];
+
+    const m3u = [
+        '#EXTM3U',
+        '#EXTINF:-1 tvg-id="c1" group-title="Спорт" catchup="default" catchup-days="3",Матч ТВ',
+        'http://stream/1',
+        '#EXTINF:-1 tvg-id="c2" group-title="Общие",Первый',
+        'http://stream/2'
+    ].join('\n');
+
+    const fakeIdb = {
+        open() {
+            const req = {};
+            setTimeout(() => {
+                req.result = {
+                    transaction() {
+                        const tx = {
+                            objectStore() {
+                                return { get() { return { result: { updated: Date.now(), map: { c1: [pastProg, liveProg] } } }; } };
+                            }
+                        };
+                        setTimeout(() => { if (tx.oncomplete) tx.oncomplete(); }, 0);
+                        return tx;
+                    },
+                    close() { }
+                };
+                if (req.onsuccess) req.onsuccess();
+            }, 0);
+            return req;
+        }
+    };
+
+    const core = require('./core.js');
+    const ctx = {
+        window: {},
+        indexedDB: fakeIdb,
+        document: { currentScript: { src: 'https://example.com/iptv.js' } },
+        $: $,
+        IptvCore: core,
+        IptvQR: () => ({ addData() { }, make() { }, createSvgTag() { return '<svg/>'; } }),
+        IptvChangelog: '## 1.0\n- test\n',
+        IptvPlayer: { open(ch, list, env, arch) { playerOpens.push({ ch, list, env, arch }); } },
+        Image: function () { },
+        Promise: Promise,
+        Date: Date,
+        Math: Math,
+        Array: Array,
+        Object: Object,
+        String: String,
+        RegExp: RegExp,
+        Error: Error,
+        setTimeout: setTimeout,
+        clearTimeout: clearTimeout,
+        appready: true,
+        Lampa: {
+            Storage: {
+                get(k, def) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : def; },
+                set(k, v) { store[k] = v; }
+            },
+            SettingsApi: { addComponent() { }, addParam() { } },
+            Settings: { listener: { follow() { } }, update() { }, create() { } },
+            Component: { add() { } },
+            Listener: { follow() { } },
+            Activity: { push() { } },
+            Controller: { enabled: () => ({ name: 'content' }), toggle() { } },
+            Noty: { show() { } },
+            Select: { show(o) { selectOpts = o; } },
+            Player: {
+                play() { directPlayerCalls++; },
+                playlist() { directPlayerCalls++; }
+            },
+            Reguest: function () {
+                this.native = function (url, ok) { ok(m3u); };
+            }
+        }
+    };
+    ctx.window = ctx;
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'ui.js'), 'utf8'), ctx);
+    const api = ctx.FusionIptv;
+
+    await api.ready();
+    const ch1 = api.channels()[0];
+    const progs = api.programs(ch1);
+    assert.strictEqual(progs.length, 2);
+
+    // 1) FusionIptv.watch(ch, pastProg) -> IptvPlayer.open(ch, S.channels, env, pastProg)
+    api.watch(ch1, progs[0]);
+    assert.strictEqual(directPlayerCalls, 0, 'watch не должен вызывать Lampa.Player.play напрямую');
+    assert.strictEqual(playerOpens.length, 1, 'watch должен открывать архив через IptvPlayer.open');
+    assert.strictEqual(playerOpens[0].ch.id, 'c1');
+    assert.strictEqual(playerOpens[0].list.length, 2, 'watch должен передавать S.channels');
+    assert.strictEqual(playerOpens[0].arch, progs[0], 'watch должен передавать архивную передачу 4-м аргументом');
+
+    // 2) cardMenu(ch, [ch1]) -> «Архив» -> выбор дня -> выбор передачи -> IptvPlayer.open(ch, [ch1], env, pastProg)
+    api.cardMenu(ch1, [ch1]);
+    const archItem = selectOpts.items.find((x) => x.act === 'arch');
+    assert.ok(archItem, 'в cardMenu должен быть пункт «Архив»');
+    selectOpts.onSelect(archItem);
+    // выбираем день
+    selectOpts.onSelect(selectOpts.items[0]);
+    await new Promise((r) => setTimeout(r, 10));
+    // выбираем передачу
+    selectOpts.onSelect(selectOpts.items[0]);
+    assert.strictEqual(directPlayerCalls, 0, 'archiveMenu не должен вызывать Lampa.Player.play напрямую');
+    assert.strictEqual(playerOpens.length, 2, 'archiveMenu должен открывать архив через IptvPlayer.open');
+    assert.strictEqual(playerOpens[1].list.length, 1, 'homeCardMenu должен пробрасывать переданный list в playArchive');
+    assert.strictEqual(playerOpens[1].arch, progs[0]);
+}
+
 Promise.resolve()
     .then(testRowCallbacks)
     .then(testUiBridge)
     .then(testAdultFilterWithoutPlugin)
     .then(testPlaylistReloadWithoutPlugin)
     .then(testSportTodayRow)
+    .then(testUnifiedArchive)
     .then(() => {
         console.log('home ok');
     }).catch((err) => {

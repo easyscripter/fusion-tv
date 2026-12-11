@@ -2544,7 +2544,7 @@ window.IptvPlayer = (function () {
     var st = null, styled = false, registered = false;
 
     // порядок кнопок на плашке; «Гид» стоит под рукой: при открытии плашки фокус на нём
-    var BTNS = [['retry', 'Повторить'], ['prev', '◀'], ['next', '▶'], ['guide', 'Гид'], ['channel', 'О канале'], ['program', 'О передаче'], ['nextp', 'Далее'], ['fav', '♡'], ['live', 'Эфир'], ['close', '✕']];
+    var BTNS = [['retry', 'Повторить'], ['pause', 'Пауза'], ['prev', '◀'], ['next', '▶'], ['guide', 'Гид'], ['channel', 'О канале'], ['program', 'О передаче'], ['nextp', 'Далее'], ['fav', '♡'], ['panel', 'Плеер'], ['live', 'Эфир'], ['close', '✕']];
 
     var CSS = '.fp-open .player-panel,.fp-open .player-info,.fp-open .player-footer,.fp-open .player-video__paused{display:none!important}' +
         '.fp{position:fixed;left:0;top:0;right:0;bottom:0;z-index:52;color:#fff;line-height:1.3;pointer-events:none;-webkit-user-select:none;user-select:none}' +
@@ -2556,7 +2556,7 @@ window.IptvPlayer = (function () {
         '.fp-main{display:flex;align-items:center}' +
         '.fp-logo{width:7em;height:5em;margin-right:1.5em;flex-shrink:0;border-radius:.6em;background:rgba(255,255,255,.06) center/contain no-repeat}' +
         '.fp-body{flex-grow:1;min-width:0}.fp-line{display:flex;align-items:center;opacity:.85;font-size:1.1em}.fp-ch{flex-grow:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
-        '.fp-badge{margin-left:.6em;padding:.1em .5em;border-radius:.3em;background:#e53935;font-size:.8em;font-weight:600;white-space:nowrap}.fp-badge--err{background:#6d1d1d}.fp-badge--q{background:rgba(255,255,255,.2)}.fp-badge--wait{background:#8a6d00}' +
+        '.fp-badge{margin-left:.6em;padding:.1em .5em;border-radius:.3em;background:#e53935;font-size:.8em;font-weight:600;white-space:nowrap}.fp-badge--err{background:#6d1d1d}.fp-badge--q{background:rgba(255,255,255,.2)}.fp-badge--wait{background:#8a6d00}.fp-badge--pause{background:#1976d2}' +
         '.fp-left{margin-left:1em;opacity:.8;white-space:nowrap}.fp-clock{margin-left:1em}' +
         '.fp-title{font-size:1.6em;font-weight:600;margin:.2em 0 .4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}' +
         '.fp-prog{display:flex;align-items:center;opacity:.85}.fp-prog span{min-width:3em}.fp-barw{flex-grow:1;padding:.7em .8em;cursor:pointer}.fp-bar{height:.3em;border-radius:.15em;background:rgba(255,255,255,.18);overflow:hidden}' +
@@ -2626,13 +2626,14 @@ window.IptvPlayer = (function () {
         if (p) sec = p[1] - p[0] - elapsed;
         txt(st.left, leftText(sec));
         txt(st.next, nx ? 'Далее: ' + st.env.hm(nx[0]) + '  ' + nx[2] : '');
-        // метки: ошибка / переподключение / архив
-        var b = st.error ? ['fp-badge fp-badge--err', 'Ошибка потока'] : st.wait ? ['fp-badge fp-badge--wait', 'Переподключение…'] : st.arch ? ['fp-badge', 'Архив'] : null;
+        // метки: ошибка / переподключение / пауза / архив
+        var b = st.error ? ['fp-badge fp-badge--err', 'Ошибка потока'] : st.wait ? ['fp-badge fp-badge--wait', 'Переподключение…'] : st.paused ? ['fp-badge fp-badge--pause', st.arch ? 'Пауза · Архив' : 'Пауза'] : st.arch ? ['fp-badge', 'Архив'] : null;
         st.badge.style.display = b ? '' : 'none';
         if (b) { st.badge.className = b[0]; txt(st.badge, b[1]); }
         st.qual.style.display = st.q ? '' : 'none';
         txt(st.qual, st.q);
         BTNS.forEach(function (x) { st.btnEls[x[0]].style.display = visible(x[0]) ? '' : 'none'; });
+        txt(st.btnEls.pause, st.paused ? 'Плей' : 'Пауза');
         txt(st.btnEls.fav, st.env.isFav(ch) ? '♥' : '♡');
         if (!visible(st.focus)) focusBtn('guide');
         if (st.more) renderMore();
@@ -2809,7 +2810,7 @@ window.IptvPlayer = (function () {
         if (ar) item.need_check_live_stream = true;
         clearTimeout(st.retryTimer); st.retryTimer = null;
         if (!auto) { st.retry = 0; st.wait = false; }
-        st.error = false; st.q = '';
+        st.error = false; st.paused = false; st.q = '';
         if (st.env.onPlay) st.env.onPlay(ch);
         if (st.started && Lampa.Player.opened()) { Lampa.PlayerVideo.destroy(); Lampa.PlayerVideo.url(url); }
         else {
@@ -2822,7 +2823,7 @@ window.IptvPlayer = (function () {
     }
     function go(idx) {
         if (idx < 0 || idx >= st.list.length) return;
-        st.idx = idx; st.arch = null;
+        st.idx = idx; st.arch = null; st.paused = false;
         osd(idx + 1, cur().name);
         if (st.guide) return;
         showCarousel(idx);
@@ -2843,21 +2844,82 @@ window.IptvPlayer = (function () {
         Lampa.PlayerVideo.to(Math.max(0, (v.currentTime || 0) + d));
         osd(d > 0 ? '+' + d : '−' + (-d), 'сек');
     }
+    var pauseEv = false;
+    function onPause() { pauseEv = true; if (st) { st.paused = true; if (st.shown) renderInfo(); } }
+    function onPlay() { pauseEv = true; if (st) { st.paused = false; if (st.shown) renderInfo(); } }
+    function togglePause(want) {
+        if (!st) return;
+        var pv = Lampa.PlayerVideo, v = video(), curPaused = st.paused || !!(v && v.paused);
+        if (want === false && !curPaused) return;
+        pauseEv = false;
+        if (want === false && pv && typeof pv.play === 'function') {
+            pv.play();
+            if (!pauseEv) st.paused = (v && typeof v.paused === 'boolean') ? v.paused : false;
+        } else if (pv && typeof pv.playpause === 'function') {
+            pv.playpause();
+            if (!pauseEv) st.paused = (v && typeof v.paused === 'boolean') ? v.paused : !curPaused;
+        } else if (v) {
+            if (curPaused) {
+                if (typeof v.play !== 'function') return;
+                v.play();
+                if (!pauseEv) st.paused = (typeof v.paused === 'boolean') ? v.paused : false;
+            } else {
+                if (typeof v.pause !== 'function') return;
+                v.pause();
+                if (!pauseEv) st.paused = (typeof v.paused === 'boolean') ? v.paused : true;
+            }
+        } else return;
+        osd(st.paused ? '❚❚' : '▶', st.paused ? 'Пауза' : 'Плей');
+        if (st.shown) renderInfo();
+    }
     function toggleFav() {
         var ch = cur(); st.env.toggleFav(ch);
         Lampa.Noty.show(st.env.isFav(ch) ? 'Канал добавлен в избранное' : 'Канал убран из избранного');
         showInfo(true);
     }
 
+    // ───── штатная панель плеера Lampa (аудио, субтитры, масштаб экрана) ─────
+    function enterNative() {
+        if (!st || st.native) return;
+        st.native = true;
+        clearTimeout(st.hideTimer);
+        clearTimeout(st.nativeTimer); st.nativeTimer = null;
+        hideCarousel();
+        if (st.guide) closeGuide();
+        showInfo(false);
+        st.root.style.display = 'none';
+        document.body.classList.remove('fp-open');
+        if (Lampa.PlayerPanel && typeof Lampa.PlayerPanel.show === 'function') Lampa.PlayerPanel.show(true);
+        Lampa.Controller.toggle('player');
+    }
+    function exitNative(show) {
+        if (!st || !st.native) return;
+        st.native = false;
+        clearTimeout(st.nativeTimer); st.nativeTimer = null;
+        document.body.classList.add('fp-open');
+        st.root.style.display = '';
+        Lampa.Controller.toggle(CTRL);
+        if (show) showInfo(true);
+    }
+    function onPanelHide() {
+        if (!st || !st.native) return;
+        var c = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
+        if (c && /^(select|modal|input)/i.test(c)) return;
+        exitNative(false);
+    }
+    function onPanelVisible(e) { if (e && e.status === false) onPanelHide(); }
+
     // ───── управление: пульт ─────
     function activate() {
         if (!st.shown) return showInfo(true);
         var k = st.focus;
         if (k === 'retry') { start(); return showInfo(true); }
+        if (k === 'pause') { togglePause(); return showInfo(true); }
         if (k === 'prev') go(st.idx - 1);
         else if (k === 'next') go(st.idx + 1);
         else if (k === 'guide') openGuide();
         else if (k === 'fav') toggleFav();
+        else if (k === 'panel') enterNative();
         else if (k === 'live') { st.arch = null; start(); showInfo(true); }
         else if (k === 'close') close();
         else toggleMore(k);
@@ -2871,8 +2933,27 @@ window.IptvPlayer = (function () {
     function onKey(e) {
         if (!st) return;
         var c = e.code, n = c >= 48 && c <= 57 ? c - 48 : c >= 96 && c <= 105 ? c - 96 : -1;
-        if (c === 403 || c === 458 || c === 71) { if (e.event) e.event.preventDefault(); return toggleGuide(); }   // красная, «Guide», G
+        if (c === 403 || c === 458 || c === 71) { if (e.event) e.event.preventDefault(); if (st.native) { exitNative(false); return openGuide(); } return toggleGuide(); }   // красная, «Guide», G
+        if (st.native) {
+            if (c === 8 || c === 27 || c === 461 || c === 10009 || c === 10182) {
+                var en = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
+                if (!en || /^player/.test(en)) {
+                    clearTimeout(st.nativeTimer);
+                    st.nativeTimer = setTimeout(function () {
+                        if (!st || !st.native) return;
+                        if (Lampa.Player.opened && !Lampa.Player.opened()) return;
+                        var curCtrl = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
+                        if (curCtrl && !/^player/.test(curCtrl)) return;
+                        var vis = Lampa.PlayerPanel && typeof Lampa.PlayerPanel.visible === 'function' ? Lampa.PlayerPanel.visible() : false;
+                        if (!vis) exitNative(false);
+                    }, 80);
+                }
+            }
+            return;
+        }
         if (st.guide) { if (c === 33 || c === 427) guideMove(-GROWS); else if (c === 34 || c === 428) guideMove(GROWS); return; }
+        if (c === 32 || c === 179 || c === 10252 || c === 19) { if (e.event) e.event.preventDefault(); return togglePause(); }
+        if (c === 415) { if (e.event) e.event.preventDefault(); return togglePause(false); }
         if (c === 405) toggleFav();                                       // жёлтая
         else if (c === 457) showInfo(!st.shown);                          // «Info»
         else if (n >= 0) { if (e.event) e.event.preventDefault(); digit(n); }
@@ -2953,7 +3034,7 @@ window.IptvPlayer = (function () {
     function close() {
         if (!st) return;
         var s = st; st = null;
-        [s.hideTimer, s.zapTimer, s.numTimer, s.osdTimer, s.carTimer, s.retryTimer].forEach(clearTimeout);
+        [s.hideTimer, s.zapTimer, s.numTimer, s.osdTimer, s.carTimer, s.retryTimer, s.nativeTimer].forEach(clearTimeout);
         clearInterval(s.tick);
         Lampa.Keypad.listener.remove('keydown', onKey);
         Lampa.Player.listener.remove('destroy', onDestroy);
@@ -2963,6 +3044,12 @@ window.IptvPlayer = (function () {
         Lampa.PlayerVideo.listener.remove('videosize', onSize);
         Lampa.PlayerVideo.listener.remove('loadeddata', onLoaded);
         Lampa.PlayerVideo.listener.remove('ended', onEnded);
+        Lampa.PlayerVideo.listener.remove('pause', onPause);
+        Lampa.PlayerVideo.listener.remove('play', onPlay);
+        if (Lampa.PlayerPanel && Lampa.PlayerPanel.listener) {
+            Lampa.PlayerPanel.listener.remove('hide', onPanelHide);
+            Lampa.PlayerPanel.listener.remove('visible', onPanelVisible);
+        }
         document.body.classList.remove('fp-open');
         if (s.root.parentNode) s.root.parentNode.removeChild(s.root);
         if (Lampa.Player.opened()) Lampa.Player.close();
@@ -2972,7 +3059,7 @@ window.IptvPlayer = (function () {
     function onExternal() { if (st) close(); }                       // воспроизведение ушло во внешний плеер: наш экран не нужен
     function onDestroy() { if (st && st.started) close(); }          // штатный плеер закрыт (например, внешней кнопкой)
     function onToggle(e) {                                           // Лампа сама переключает контроллер на 'player': возвращаем наш
-        if (st && st.started && e.name !== CTRL && /^player/.test(e.name)) setTimeout(function () { if (st) Lampa.Controller.toggle(CTRL); }, 0);
+        if (st && st.started && !st.native && e.name !== CTRL && /^player/.test(e.name)) setTimeout(function () { if (st && !st.native) Lampa.Controller.toggle(CTRL); }, 0);
     }
     function isTouch() {
         if (Lampa.Platform && Lampa.Platform.tv && Lampa.Platform.tv()) return false;
@@ -2980,16 +3067,16 @@ window.IptvPlayer = (function () {
     }
 
     // env: { progs(ch), now(), hm(t), dayLabel(t), archiveDays(ch), catchupUrl(ch, s, e), groups(), isFav(ch), toggleFav(ch), onPlay(ch) }
-    function open(ch, list, env) {
+    function open(ch, list, env, arch) {
         if (st) close();
         if (!styled) { var s = document.createElement('style'); s.textContent = CSS; document.head.appendChild(s); styled = true; }
         list = list && list.indexOf(ch) >= 0 ? list : [ch];
         var touch = isTouch(), root = el('fp' + (touch ? ' fp--touch' : '')), info = el('fp-info'), main = el('fp-main'), body = el('fp-body'), line = el('fp-line');
         st = {
-            env: env, list: list, idx: list.indexOf(ch), root: root, info: info, touch: touch, shown: false, more: null, focus: 'guide', started: false, error: false, wait: false, retry: 0, q: '',
+            env: env, list: list, idx: list.indexOf(ch), root: root, info: info, touch: touch, shown: false, more: null, focus: 'guide', started: false, error: false, wait: false, paused: false, native: false, nativeTimer: null, retry: 0, q: '',
             prev: Lampa.Controller.enabled().name, tap: el('fp-tap'), osd: el('fp-osd'), car: el('fp-car'), logo: el('fp-logo'), chName: el('fp-ch'), badge: el('fp-badge'), qual: el('fp-badge fp-badge--q'),
             left: el('fp-left'), clock: el('fp-clock'), title: el('fp-title'), t0: document.createElement('span'), t1: document.createElement('span'), val: document.createElement('i'),
-            next: el('fp-next'), moreBox: el('fp-more'), guideBox: el('fp-guide'), guide: null, arch: null, btnEls: {}
+            next: el('fp-next'), moreBox: el('fp-more'), guideBox: el('fp-guide'), guide: null, arch: arch || null, btnEls: {}
         };
         var bar = el('fp-bar'), barw = el('fp-barw'), prog = el('fp-prog'), btns = el('fp-btns');
         bar.appendChild(st.val); barw.appendChild(bar);
@@ -3022,6 +3109,12 @@ window.IptvPlayer = (function () {
         Lampa.PlayerVideo.listener.follow('videosize', onSize);
         Lampa.PlayerVideo.listener.follow('loadeddata', onLoaded);
         Lampa.PlayerVideo.listener.follow('ended', onEnded);
+        Lampa.PlayerVideo.listener.follow('pause', onPause);
+        Lampa.PlayerVideo.listener.follow('play', onPlay);
+        if (Lampa.PlayerPanel && Lampa.PlayerPanel.listener) {
+            Lampa.PlayerPanel.listener.follow('hide', onPanelHide);
+            Lampa.PlayerPanel.listener.follow('visible', onPanelVisible);
+        }
         st.tick = setInterval(function () { if (!st) return; if (st.guide) { if (++st.guide.tick % 30 === 0) renderGuide(); } else if (st.shown) renderInfo(); }, 1000);
         start();
         showInfo(true);
@@ -4482,7 +4575,7 @@ window.IptvPlayer = (function () {
             title: esc(ch.name), items: items, onBack: back,
             onSelect: function (a) {
                 if (a.act === 'play') playLive(ch, list && list.length ? list : S.channels);
-                else if (a.act === 'arch') archiveMenu(ch, back);
+                else if (a.act === 'arch') archiveMenu(ch, back, list && list.length ? list : S.channels);
                 else if (a.act === 'open') openPlugin();
                 else {
                     toggleFav(ch);
@@ -4664,7 +4757,7 @@ window.IptvPlayer = (function () {
     }
 
     // list — каналы текущей категории: по ним переключают каналы стрелки вверх/вниз, PgUp/PgDn и цифры
-    function playLive(ch, list) {
+    function playLive(ch, list, arch) {
         IptvPlayer.open(ch, list, {
             progs: function (c) { return S.epg[c.id] || []; },
             now: now, hm: hm, dayLabel: dayLabel, archiveDays: archiveDaysFor, catchupUrl: C.catchupUrl, onPlay: remember, isFav: isFav, toggleFav: toggleFav,
@@ -4678,17 +4771,16 @@ window.IptvPlayer = (function () {
                 names.sort(function (a, b) { return ord[a] - ord[b]; }).forEach(function (g) { out.push({ name: g, list: by[g] }); });
                 return out;
             }
-        });
+        }, arch);
     }
 
-    function playArchive(ch, list, i) {
-        var conv = function (p) { return { title: ch.name + ' — ' + p[2], url: C.catchupUrl(ch, p[0], p[1]), need_check_live_stream: true }; };
-        Lampa.Player.play(conv(list[i]));
-        Lampa.Player.playlist(list.slice(i, i + 20).map(conv));
+    function playArchive(ch, list, i, chList) {
+        if (!list || !list[i]) return;
+        playLive(ch, chList && chList.length ? chList : S.channels, list[i]);
     }
 
     // архив до 30 дней: сначала выбор дня, затем передачи этого дня, чтобы в списке не было сотен пунктов
-    function archiveMenu(ch, back) {
+    function archiveMenu(ch, back, chList) {
         var list = pastPrograms(ch);
         if (!list.length) { Lampa.Noty.show('Нет программы в EPG. Добавьте канал в избранное и обновите EPG'); return back(); }
         var days = [], by = {};
@@ -4709,7 +4801,7 @@ window.IptvPlayer = (function () {
             Lampa.Select.show({
                 title: esc(ch.name + ' · ' + d),
                 items: by[d].map(function (p) { return { title: esc(hm(p[0]) + '  ' + p[2]), p: p }; }),
-                onSelect: function (a) { playArchive(ch, list, list.indexOf(a.p)); },
+                onSelect: function (a) { playArchive(ch, list, list.indexOf(a.p), chList); },
                 onBack: function () { setTimeout(pickDay, 0); }
             });
         }
@@ -4983,7 +5075,7 @@ window.IptvPlayer = (function () {
                 b.find('.iptvl-pr__n').text(p[2]);
                 b.on('hover:focus', focusOf(b)).on('hover:long', function () { cardMenu(ch); }).on('hover:enter', function () {
                     if (p[0] <= t && t < p[1]) return playLive(ch, chans);
-                    if (p[1] <= t) { var pl = pastPrograms(ch), i = pl.indexOf(p); return i >= 0 ? playArchive(ch, pl, i) : Lampa.Noty.show('Архив для этой передачи недоступен'); }
+                    if (p[1] <= t) { var pl = pastPrograms(ch), i = pl.indexOf(p); return i >= 0 ? playArchive(ch, pl, i, chans) : Lampa.Noty.show('Архив для этой передачи недоступен'); }
                     Lampa.Noty.show(esc(hm(p[0]) + ' ' + p[2] + (p[3] ? ': ' + p[3] : '')));
                 });
                 tl.append(b);
@@ -5108,7 +5200,7 @@ window.IptvPlayer = (function () {
                 title: esc(ch.name), items: items, onBack: back,
                 onSelect: function (a) {
                     if (a.act === 'play') playLive(ch, chans);
-                    else if (a.act === 'arch') archiveMenu(ch, back);
+                    else if (a.act === 'arch') archiveMenu(ch, back, chans);
                     else {
                         toggleFav(ch);
                         if (!fav) Lampa.Noty.show('Добавлено. Обновите EPG, чтобы загрузить архив этого канала');
@@ -5362,7 +5454,7 @@ window.IptvPlayer = (function () {
         watch: function (ch, p) {
             if (p && p[1] <= now()) {
                 var pl = pastPrograms(ch), i = pl.indexOf(p);
-                if (i >= 0) return playArchive(ch, pl, i);
+                if (i >= 0) return playArchive(ch, pl, i, S.channels);
                 return Lampa.Noty.show('Архив для этой передачи недоступен');
             }
             // передача ещё не началась: открываем канал, но предупреждаем, что сейчас в эфире другое

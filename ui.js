@@ -111,7 +111,7 @@
             title: esc(ch.name), items: items, onBack: back,
             onSelect: function (a) {
                 if (a.act === 'play') playLive(ch, list && list.length ? list : S.channels);
-                else if (a.act === 'arch') archiveMenu(ch, back);
+                else if (a.act === 'arch') archiveMenu(ch, back, list && list.length ? list : S.channels);
                 else if (a.act === 'open') openPlugin();
                 else {
                     toggleFav(ch);
@@ -293,7 +293,7 @@
     }
 
     // list — каналы текущей категории: по ним переключают каналы стрелки вверх/вниз, PgUp/PgDn и цифры
-    function playLive(ch, list) {
+    function playLive(ch, list, arch) {
         IptvPlayer.open(ch, list, {
             progs: function (c) { return S.epg[c.id] || []; },
             now: now, hm: hm, dayLabel: dayLabel, archiveDays: archiveDaysFor, catchupUrl: C.catchupUrl, onPlay: remember, isFav: isFav, toggleFav: toggleFav,
@@ -307,17 +307,16 @@
                 names.sort(function (a, b) { return ord[a] - ord[b]; }).forEach(function (g) { out.push({ name: g, list: by[g] }); });
                 return out;
             }
-        });
+        }, arch);
     }
 
-    function playArchive(ch, list, i) {
-        var conv = function (p) { return { title: ch.name + ' — ' + p[2], url: C.catchupUrl(ch, p[0], p[1]), need_check_live_stream: true }; };
-        Lampa.Player.play(conv(list[i]));
-        Lampa.Player.playlist(list.slice(i, i + 20).map(conv));
+    function playArchive(ch, list, i, chList) {
+        if (!list || !list[i]) return;
+        playLive(ch, chList && chList.length ? chList : S.channels, list[i]);
     }
 
     // архив до 30 дней: сначала выбор дня, затем передачи этого дня, чтобы в списке не было сотен пунктов
-    function archiveMenu(ch, back) {
+    function archiveMenu(ch, back, chList) {
         var list = pastPrograms(ch);
         if (!list.length) { Lampa.Noty.show('Нет программы в EPG. Добавьте канал в избранное и обновите EPG'); return back(); }
         var days = [], by = {};
@@ -338,7 +337,7 @@
             Lampa.Select.show({
                 title: esc(ch.name + ' · ' + d),
                 items: by[d].map(function (p) { return { title: esc(hm(p[0]) + '  ' + p[2]), p: p }; }),
-                onSelect: function (a) { playArchive(ch, list, list.indexOf(a.p)); },
+                onSelect: function (a) { playArchive(ch, list, list.indexOf(a.p), chList); },
                 onBack: function () { setTimeout(pickDay, 0); }
             });
         }
@@ -612,7 +611,7 @@
                 b.find('.iptvl-pr__n').text(p[2]);
                 b.on('hover:focus', focusOf(b)).on('hover:long', function () { cardMenu(ch); }).on('hover:enter', function () {
                     if (p[0] <= t && t < p[1]) return playLive(ch, chans);
-                    if (p[1] <= t) { var pl = pastPrograms(ch), i = pl.indexOf(p); return i >= 0 ? playArchive(ch, pl, i) : Lampa.Noty.show('Архив для этой передачи недоступен'); }
+                    if (p[1] <= t) { var pl = pastPrograms(ch), i = pl.indexOf(p); return i >= 0 ? playArchive(ch, pl, i, chans) : Lampa.Noty.show('Архив для этой передачи недоступен'); }
                     Lampa.Noty.show(esc(hm(p[0]) + ' ' + p[2] + (p[3] ? ': ' + p[3] : '')));
                 });
                 tl.append(b);
@@ -737,7 +736,7 @@
                 title: esc(ch.name), items: items, onBack: back,
                 onSelect: function (a) {
                     if (a.act === 'play') playLive(ch, chans);
-                    else if (a.act === 'arch') archiveMenu(ch, back);
+                    else if (a.act === 'arch') archiveMenu(ch, back, chans);
                     else {
                         toggleFav(ch);
                         if (!fav) Lampa.Noty.show('Добавлено. Обновите EPG, чтобы загрузить архив этого канала');
@@ -991,7 +990,7 @@
         watch: function (ch, p) {
             if (p && p[1] <= now()) {
                 var pl = pastPrograms(ch), i = pl.indexOf(p);
-                if (i >= 0) return playArchive(ch, pl, i);
+                if (i >= 0) return playArchive(ch, pl, i, S.channels);
                 return Lampa.Noty.show('Архив для этой передачи недоступен');
             }
             // передача ещё не началась: открываем канал, но предупреждаем, что сейчас в эфире другое
