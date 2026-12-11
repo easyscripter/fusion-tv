@@ -322,6 +322,8 @@ async function testRowCallbacks() {
     assert.strictEqual(r.params.createInstance, undefined, 'createInstance не должен быть на params строки (иначе Lampa заменит Line вместо Card)');
     assert.strictEqual(typeof r.results[0].params.createInstance, 'function');
     const inst = r.results[0].params.createInstance(r.results[0]);
+    assert.strictEqual(typeof inst.use, 'function', 'Lampa Main вызывает card.use(...) в onInstance');
+    inst.use({ onEnter: () => { throw new Error('Main onEnter не должен подменять запуск канала'); } });
     inst.create();
     assert.strictEqual(typeof inst.visible, 'function');
     assert.ok(inst.render(true).hasClass('iptvh-card'));

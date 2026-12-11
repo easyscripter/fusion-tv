@@ -101,6 +101,7 @@
                 if (!el) card.create();
                 return js ? el[0] : el;
             },
+            use: function () { return card; },
             visible: function () { },
             destroy: function () {
                 if (el) {
