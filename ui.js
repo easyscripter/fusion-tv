@@ -5,7 +5,7 @@
 
     var C = window.IptvCore, QR = window.IptvQR;
     var DAY = 86400, PAGE = 48;
-    var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult', epgRun: 'iptv_lite_epg_run', seen: 'iptv_lite_seen', stats: 'iptv_lite_stats' };
+    var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult', epgRun: 'iptv_lite_epg_run', seen: 'iptv_lite_seen', stats: 'iptv_lite_stats', home: 'iptv_lite_home', homeSource: 'iptv_lite_home_source', homePos: 'iptv_lite_home_pos' };
     // номер счётчика Яндекс Метрики; JS-код Метрики не подключаем, только запрос картинки
     var METRIKA = '114935785';
     // CHANGELOG.md встраивает build.sh: «## версия», под ней пункты «- текст»; новая версия сверху, окно «Что нового» покажется один раз после обновления
@@ -73,6 +73,54 @@
     function toggleFav(ch) {
         var all = arr(K.fav), k = key(ch), rest = all.filter(function (x) { return x !== k; });
         Lampa.Storage.set(K.fav, rest.length === all.length ? all.concat([k]) : rest);
+    }
+    function favChannels() {
+        var fav = arr(K.fav);
+        return S.channels.filter(function (c) { return fav.indexOf(key(c)) >= 0; });
+    }
+    // недавние: ключи в порядке просмотра, новые сверху
+    function recentChannels() {
+        if (!recentOn()) return [];
+        var by = {};
+        S.channels.forEach(function (c) { by[key(c)] = c; });
+        return arr(K.hist).map(function (k) { return by[k]; }).filter(function (c) { return c && (recentAdultOn() || !ADULT.test(c.group || '')); });
+    }
+    var homeListeners = [];
+    function homeConfig() {
+        var src = String(Lampa.Storage.get(K.homeSource, 'both'));
+        if (src !== 'fav' && src !== 'recent') src = 'both';
+        var pos = String(Lampa.Storage.get(K.homePos, 'top'));
+        if (pos !== 'bottom') pos = 'top';
+        return { enabled: flag(K.home, 'true'), source: src, position: pos };
+    }
+    function notifyHome() {
+        var cfg = homeConfig();
+        homeListeners.forEach(function (fn) { try { fn(cfg); } catch (e) { } });
+    }
+    function openPlugin() {
+        Lampa.Activity.push({ url: '', title: NAME, component: 'iptv_lite', page: 1 });
+    }
+    function homeCardMenu(ch, list, onChanged) {
+        var fav = isFav(ch);
+        var items = [{ title: 'Смотреть', act: 'play' }, { title: fav ? 'Убрать из избранного' : 'В избранное', act: 'fav' }];
+        if (ch.catchup) items.push({ title: 'Архив (' + archiveDaysFor(ch) + ' дн.)', act: 'arch' });
+        items.push({ title: 'Открыть ' + NAME, act: 'open' });
+        var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
+        var back = function () { if (prev) Lampa.Controller.toggle(prev); };
+        Lampa.Select.show({
+            title: esc(ch.name), items: items, onBack: back,
+            onSelect: function (a) {
+                if (a.act === 'play') playLive(ch, list && list.length ? list : S.channels);
+                else if (a.act === 'arch') archiveMenu(ch, back);
+                else if (a.act === 'open') openPlugin();
+                else {
+                    toggleFav(ch);
+                    Lampa.Noty.show(fav ? 'Убрано из избранного' : 'Добавлено в избранное');
+                    if (typeof onChanged === 'function') onChanged();
+                    back();
+                }
+            }
+        });
     }
     function refreshSettings() { if (Lampa.Settings.update) Lampa.Settings.update(); }
     // ссылки от телефона принимаем только http(s)
@@ -456,18 +504,6 @@
         }
         $(window).on('resize', fit);
         [300, 1000, 2500].forEach(function (ms) { setTimeout(function () { if (html.closest('body').length) fit(); }, ms); });
-
-        function favChannels() {
-            var fav = arr(K.fav);
-            return S.channels.filter(function (c) { return fav.indexOf(key(c)) >= 0; });
-        }
-
-        // недавние: ключи в порядке просмотра, новые сверху
-        function recentChannels() {
-            var by = {};
-            S.channels.forEach(function (c) { by[key(c)] = c; });
-            return arr(K.hist).map(function (k) { return by[k]; }).filter(function (c) { return c && (recentAdultOn() || !ADULT.test(c.group || '')); });
-        }
 
         function buildMenu() {
             var groups = {}, order = {};
@@ -882,6 +918,11 @@
             ['archive', 'Архив', function (c) {
                 P(c, { name: K.arch, type: 'select', values: { 'auto': 'Из плейлиста', '1': '1 день', '3': '3 дня', '7': '7 дней', '14': '14 дней', '30': '30 дней' }, default: 'auto' }, { name: 'Срок архива', description: '«Из плейлиста» — по catchup-days каждого канала. Свой срок действует для всех каналов с архивом. Применяется после обновления EPG' });
             }],
+            ['home', 'На главной', function (c) {
+                P(c, { name: K.home, type: 'trigger', default: true }, { name: 'Показывать на главной', description: 'Строки избранных и недавних каналов на главной странице Lampa' }, { onChange: notifyHome });
+                P(c, { name: K.homeSource, type: 'select', values: { 'both': 'Избранное и недавние', 'fav': 'Только избранное', 'recent': 'Только недавние' }, default: 'both' }, { name: 'Какие каналы' }, { onChange: notifyHome });
+                P(c, { name: K.homePos, type: 'select', values: { 'top': 'Вверху главной', 'bottom': 'Внизу главной' }, default: 'top' }, { name: 'Позиция на главной' }, { onChange: notifyHome });
+            }],
             ['clear', 'Очистка', function (c) {
                 [['Очистить недавние', K.hist], ['Очистить избранное', K.fav]].forEach(function (b) {
                     P(c, { type: 'button' }, { name: b[0] }, {
@@ -929,6 +970,15 @@
             return readyP;
         },
         channels: function () { return S.channels; },
+        favChannels: favChannels,
+        recentChannels: recentChannels,
+        isFav: isFav,
+        toggleFav: toggleFav,
+        play: function (ch, list) { playLive(ch, list && list.length ? list : S.channels); },
+        cardMenu: homeCardMenu,
+        openPlugin: openPlugin,
+        homeConfig: homeConfig,
+        onHomeChange: function (fn) { if (typeof fn === 'function') homeListeners.push(fn); },
         programs: function (ch) { return (ch.id && S.epg[ch.id]) || []; },
         // передача p (из programs) на канале ch: идущую и будущую открывает в эфире, прошедшую — из архива, если он есть
         watch: function (ch, p) {
@@ -949,7 +999,7 @@
         Lampa.Component.add('iptv_lite', Comp);
         var ico = ICON;
         var item = $('<li class="menu__item selector"><div class="menu__ico">' + ico + '</div><div class="menu__text">' + NAME + '</div></li>');
-        item.on('hover:enter', function () { Lampa.Activity.push({ url: '', title: NAME, component: 'iptv_lite', page: 1 }); });
+        item.on('hover:enter', openPlugin);
         $('.menu .menu__list').eq(0).append(item);
         stat('installed');
     }
