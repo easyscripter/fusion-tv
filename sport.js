@@ -621,11 +621,61 @@
 
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.8 2.8-1.4 4.4H9.6l-1.4-4.4z"/><path d="M12 3v4.5M15.8 10.3L20 9M14.4 14.7l2.6 3.5M9.6 14.7l-2.6 3.5M8.2 10.3L4 9"/></svg>';
 
+    function openSport() {
+        Lampa.Activity.push({ url: '', title: NAME, component: 'fusion_sport', page: 1 });
+    }
+
+    // «Где смотреть» для запуска матча с главной страницы Lampa
+    function whereFromHome(ev) {
+        var I = window.FusionIptv;
+        var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
+        var back = function () { if (prev) Lampa.Controller.toggle(prev); };
+        if (!I || !I.configured()) { Lampa.Noty.show('Добавьте плейлист в Настройки → FusionTV'); return back(); }
+        Lampa.Noty.show('Ищу в плейлисте...');
+        I.ready().then(function () {
+            var r = SC.findBroadcasts([ev], I.channels(), I.programs, now()), m = r.byEvent[ev.id] || [], items, title;
+            if (m.length) {
+                title = 'Где смотреть: ' + ev.name;
+                items = m.map(function (x) { return { title: esc(x.ch.name + ' · ' + hm(x.prog[0]) + ' ' + (x.prog[2] || '')), ch: x.ch, prog: x.prog }; });
+            } else {
+                title = 'Точной передачи в программе нет. Спортивные каналы';
+                var t = ev.start;
+                items = r.sport.slice(0, 15).map(function (c) {
+                    var cur = I.programs(c).filter(function (p) { return p[0] <= t && t < p[1]; })[0];
+                    return { title: esc(c.name + (cur ? ' · ' + cur[2] : '')), ch: c, prog: ev.state === 'post' ? cur : null };
+                });
+            }
+            if (!items.length) { Lampa.Noty.show('В плейлисте нет подходящих каналов'); return back(); }
+            Lampa.Select.show({ title: esc(title), items: items, onBack: back, onSelect: function (a) { I.watch(a.ch, a.prog); } });
+        }, function (e) { Lampa.Noty.show(esc('Плейлист: ' + (e && e.message || 'не загрузился'))); back(); });
+    }
+
+    // Мост для главной страницы Lampa: живые матчи любимых команд из Спорт-центра
+    window.FusionSport = {
+        hasFavTeams: function () { return getCfg().teams.length > 0; },
+        liveFavEvents: function () {
+            var cfg = getCfg();
+            if (!cfg.teams.length) return Promise.resolve([]);
+            var lgIds = [];
+            cfg.teams.forEach(function (t) { if (t && t.lg && lgIds.indexOf(t.lg) < 0) lgIds.push(t.lg); });
+            if (!lgIds.length) return Promise.resolve([]);
+            return SC.loadLeagues(DEPS, lgIds, { back: 0, fwd: 0 }).then(function (r) {
+                var list = (r && r.events || []).filter(function (e) { return e && e.state === 'in' && SC.isFav(e, cfg.teams); });
+                list.sort(function (a, b) { return a.start - b.start; });
+                return list;
+            });
+        },
+        isFavTeam: function (lg, team) { return SC.isFav({ lg: lg, home: team, away: null }, getCfg().teams); },
+        leagueName: function (lg) { var info = SC.leagueInfo(lg); return info ? info.name : ''; },
+        whereMenu: whereFromHome,
+        openSport: openSport
+    };
+
     function add() {
         $('head').append('<style>' + CSS + '</style>');
         Lampa.Component.add('fusion_sport', Comp);
         var item = $('<li class="menu__item selector"><div class="menu__ico">' + ICON + '</div><div class="menu__text">' + NAME + '</div></li>');
-        item.on('hover:enter', function () { Lampa.Activity.push({ url: '', title: NAME, component: 'fusion_sport', page: 1 }); });
+        item.on('hover:enter', openSport);
         $('.menu .menu__list').eq(0).append(item);
     }
 

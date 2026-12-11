@@ -152,6 +152,7 @@ function loadHome(opts) {
     ctx.window = ctx;
     if (o.appready) ctx.appready = true;
     if (o.fusionIptv) ctx.FusionIptv = o.fusionIptv;
+    if (o.fusionSport) ctx.FusionSport = o.fusionSport;
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'home.js'), 'utf8'), ctx);
     return { ctx, $, rows, appListeners };
 }
@@ -235,23 +236,26 @@ function loadHome(opts) {
             onHomeChange: (fn) => { onChangeCb = fn; }
         }
     });
-    assert.strictEqual(rows.length, 2, 'Должны зарегистрироваться 2 строки');
-    assert.strictEqual(rows[0].name, 'fusion_tv_fav');
-    assert.strictEqual(rows[1].name, 'fusion_tv_recent');
+    assert.strictEqual(rows.length, 3, 'Должны зарегистрироваться 3 строки (спорт + избранное + недавние)');
+    assert.strictEqual(rows[0].name, 'fusion_tv_sport_live');
+    assert.strictEqual(rows[1].name, 'fusion_tv_fav');
+    assert.strictEqual(rows[2].name, 'fusion_tv_recent');
     assert.deepStrictEqual(Array.from(rows[0].screen), ['main']);
     assert.strictEqual(rows[0].index, 0);
     assert.strictEqual(rows[1].index, 1);
+    assert.strictEqual(rows[2].index, 2);
 
     // Повторный init() не дублирует строки
     ctx.IptvHome.init();
-    assert.strictEqual(rows.length, 2);
+    assert.strictEqual(rows.length, 3);
 
     // Смена позиции на bottom обновляет index без перезапуска
     cfg = { enabled: true, source: 'both', position: 'bottom' };
     assert.ok(typeof onChangeCb === 'function', 'home.js должен подписаться на onHomeChange');
     onChangeCb(cfg);
-    assert.strictEqual(rows[0].index, 98);
-    assert.strictEqual(rows[1].index, 99);
+    assert.strictEqual(rows[0].index, 97);
+    assert.strictEqual(rows[1].index, 98);
+    assert.strictEqual(rows[2].index, 99);
 
     // Отсутствие Lampa.ContentRows не ломает загрузку
     assert.doesNotThrow(() => loadHome({ appready: true, noContentRows: true }));
@@ -285,41 +289,42 @@ async function testRowCallbacks() {
     });
 
     const callRow = (row) => new Promise((res) => row.call({}, 'main')(res));
+    const favRowObj = rows.find((x) => x.name === 'fusion_tv_fav');
 
     // !configured() -> { results: [] } и без вызова ready()
-    let r = await callRow(rows[0]);
+    let r = await callRow(favRowObj);
     assert.strictEqual(r.results.length, 0);
     assert.strictEqual(readyCalls, 0);
 
     // configured + выключено в настройках -> { results: [] } и без ready()
     configured = true;
     cfg = { enabled: false, source: 'both', position: 'top' };
-    r = await callRow(rows[0]);
+    r = await callRow(favRowObj);
     assert.strictEqual(r.results.length, 0);
     assert.strictEqual(readyCalls, 0);
 
     // source = 'recent' -> строка fav возвращает пусто
     cfg = { enabled: true, source: 'recent', position: 'top' };
-    r = await callRow(rows[0]);
+    r = await callRow(favRowObj);
     assert.strictEqual(r.results.length, 0);
     assert.strictEqual(readyCalls, 0);
 
     // ошибка ready() -> { results: [] } без падения
     cfg = { enabled: true, source: 'both', position: 'top' };
     readyShouldFail = true;
-    r = await callRow(rows[0]);
+    r = await callRow(favRowObj);
     assert.strictEqual(r.results.length, 0);
     assert.strictEqual(readyCalls, 1);
 
     // успех с пустым списком -> { results: [] }
     readyShouldFail = false;
-    r = await callRow(rows[0]);
+    r = await callRow(favRowObj);
     assert.strictEqual(r.results.length, 0);
 
     // успех с каналами (>12 штук) -> title, results, view === results.length (чтобы прокручивались все), createInstance на элементе, onMore
     favList = [];
     for (let i = 1; i <= 15; i++) favList.push({ id: 'f' + i, name: 'Fav ' + i, url: 'http://f' + i });
-    r = await callRow(rows[0]);
+    r = await callRow(favRowObj);
     assert.strictEqual(r.title, 'FusionTV — Избранное');
     assert.strictEqual(r.results.length, 15);
     assert.strictEqual(r.params.items.view, 15, 'view должен покрывать все каналы для корректной горизонтальной прокрутки');
@@ -413,15 +418,15 @@ async function testUiBridge() {
         assert.strictEqual(typeof api[m], 'function', 'FusionIptv.' + m + ' должен быть функцией');
     });
 
-    // Подраздел настроек iptv_lite_home зарегистрирован с 3 параметрами
+    // Подраздел настроек iptv_lite_home зарегистрирован с 4 параметрами
     assert.ok(settingsComponents.some((c) => c.component === 'iptv_lite_home'), 'Подраздел iptv_lite_home должен быть зарегистрирован');
     const homeParams = settingsParams.filter((p) => p.component === 'iptv_lite_home');
-    assert.strictEqual(homeParams.length, 3, 'В разделе iptv_lite_home должно быть 3 настройки');
+    assert.strictEqual(homeParams.length, 4, 'В разделе iptv_lite_home должно быть 4 настройки');
 
     // Дефолтная конфигурация homeConfig() и подписка onHomeChange
     assert.deepStrictEqual(
         JSON.parse(JSON.stringify(api.homeConfig())),
-        { enabled: true, source: 'both', position: 'top' }
+        { enabled: true, source: 'both', position: 'top', sportLive: true }
     );
     let changedCfg = null;
     api.onHomeChange((c) => { changedCfg = JSON.parse(JSON.stringify(c)); });
@@ -429,7 +434,7 @@ async function testUiBridge() {
     const posParam = homeParams.find((p) => p.param.name === 'iptv_lite_home_pos');
     assert.ok(posParam && typeof posParam.onChange === 'function');
     posParam.onChange();
-    assert.deepStrictEqual(changedCfg, { enabled: true, source: 'both', position: 'bottom' });
+    assert.deepStrictEqual(changedCfg, { enabled: true, source: 'both', position: 'bottom', sportLive: true });
 
     // ready() при ошибке сбрасывает readyP и позволяет повторить загрузку; параллельные вызовы разделяют один запрос
     store.iptv_lite_url = 'https://example.com/list.m3u8';
@@ -635,11 +640,86 @@ async function testPlaylistReloadWithoutPlugin() {
     assert.strictEqual(api.channels()[0].name, 'Новый канал');
 }
 
+// 8. Строка «Играют сейчас» (живые матчи любимых команд из Спорт-центра)
+async function testSportLiveRow() {
+    let cfg = { enabled: true, source: 'both', position: 'top', sportLive: true };
+    let hasFav = false;
+    let liveEvents = [];
+    let liveCalls = 0;
+    let whereOpened = [];
+    let sportOpened = 0;
+
+    const { rows } = loadHome({
+        appready: true,
+        fusionIptv: {
+            configured: () => false,
+            homeConfig: () => cfg,
+            onHomeChange: () => { }
+        },
+        fusionSport: {
+            hasFavTeams: () => hasFav,
+            liveFavEvents: () => { liveCalls++; return Promise.resolve(liveEvents); },
+            isFavTeam: (lg, t) => t && t.id === 't1',
+            leagueName: () => 'КХЛ',
+            whereMenu: (ev) => { whereOpened.push(ev.id); },
+            openSport: () => { sportOpened++; }
+        }
+    });
+
+    const sportRowObj = rows.find((x) => x.name === 'fusion_tv_sport_live');
+    const callRow = (row) => new Promise((res) => row.call({}, 'main')(res));
+
+    // Нет любимых команд -> пусто, без сетевого запроса
+    let r = await callRow(sportRowObj);
+    assert.strictEqual(r.results.length, 0);
+    assert.strictEqual(liveCalls, 0);
+
+    // Выключено в настройках -> пусто
+    hasFav = true;
+    cfg = { enabled: true, source: 'both', position: 'top', sportLive: false };
+    r = await callRow(sportRowObj);
+    assert.strictEqual(r.results.length, 0);
+    assert.strictEqual(liveCalls, 0);
+
+    // Включено и есть живой матч любимой команды -> рендерится карточка с счётом и LIVE
+    cfg = { enabled: true, source: 'both', position: 'top', sportLive: true };
+    liveEvents = [{
+        id: 'ev1',
+        lg: 'khl',
+        name: 'СКА — ЦСКА',
+        state: 'in',
+        status: '2-й период',
+        start: 1700000000,
+        home: { id: 't1', name: 'СКА', logo: 'https://img/ska.png', score: '2' },
+        away: { id: 't2', name: 'ЦСКА', logo: 'https://img/cska.png', score: '1' },
+        tv: ['КХЛ ТВ'],
+        venue: ''
+    }];
+    r = await callRow(sportRowObj);
+    assert.strictEqual(r.title, 'Играют сейчас');
+    assert.strictEqual(r.results.length, 1);
+    assert.strictEqual(r.params.items.view, 1);
+    assert.strictEqual(r.params.createInstance, undefined);
+    const card = r.results[0].params.createInstance(r.results[0]);
+    assert.strictEqual(typeof card.use, 'function');
+    assert.strictEqual(typeof card.visible, 'function');
+    const el = card.render();
+    assert.ok(el.hasClass('iptvh-sport'));
+    assert.strictEqual(el.find('.iptvh-sport__lg').text(), 'КХЛ');
+    assert.ok(el.find('.iptvh-sport__live').text().indexOf('LIVE') >= 0);
+    assert.strictEqual(el.find('.iptvh-card__name').text(), 'СКА — ЦСКА');
+    el.trigger('hover:enter');
+    assert.deepStrictEqual(whereOpened, ['ev1']);
+    r.onMore();
+    assert.strictEqual(sportOpened, 1);
+}
+
 Promise.resolve()
     .then(testRowCallbacks)
     .then(testUiBridge)
     .then(testAdultFilterWithoutPlugin)
     .then(testPlaylistReloadWithoutPlugin)
+    .then(testSportLiveRow)
     .then(() => {
         console.log('home ok');
     }).catch((err) => {

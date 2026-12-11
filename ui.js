@@ -5,7 +5,7 @@
 
     var C = window.IptvCore, QR = window.IptvQR;
     var DAY = 86400, PAGE = 48;
-    var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult', epgRun: 'iptv_lite_epg_run', seen: 'iptv_lite_seen', stats: 'iptv_lite_stats', home: 'iptv_lite_home', homeSource: 'iptv_lite_home_source', homePos: 'iptv_lite_home_pos' };
+    var K = { url: 'iptv_lite_url', epg: 'iptv_lite_epg', fav: 'iptv_lite_fav', hist: 'iptv_lite_hist', cat: 'iptv_lite_cat', auto: 'iptv_lite_auto', every: 'iptv_lite_every', arch: 'iptv_lite_arch', adult: 'iptv_lite_adult', recent: 'iptv_lite_recent', recentAdult: 'iptv_lite_recent_adult', epgRun: 'iptv_lite_epg_run', seen: 'iptv_lite_seen', stats: 'iptv_lite_stats', home: 'iptv_lite_home', homeSource: 'iptv_lite_home_source', homePos: 'iptv_lite_home_pos', homeSport: 'iptv_lite_home_sport' };
     // номер счётчика Яндекс Метрики; JS-код Метрики не подключаем, только запрос картинки
     var METRIKA = '114935785';
     // CHANGELOG.md встраивает build.sh: «## версия», под ней пункты «- текст»; новая версия сверху, окно «Что нового» покажется один раз после обновления
@@ -91,7 +91,7 @@
         if (src !== 'fav' && src !== 'recent') src = 'both';
         var pos = String(Lampa.Storage.get(K.homePos, 'top'));
         if (pos !== 'bottom') pos = 'top';
-        return { enabled: flag(K.home, 'true'), source: src, position: pos };
+        return { enabled: flag(K.home, 'true'), source: src, position: pos, sportLive: flag(K.homeSport, 'true') };
     }
     function notifyHome() {
         var cfg = homeConfig();
@@ -927,6 +927,7 @@
             ['home', 'На главной', function (c) {
                 P(c, { name: K.home, type: 'trigger', default: true }, { name: 'Показывать на главной', description: 'Строки избранных и недавних каналов на главной странице Lampa' }, { onChange: notifyHome });
                 P(c, { name: K.homeSource, type: 'select', values: { 'both': 'Избранное и недавние', 'fav': 'Только избранное', 'recent': 'Только недавние' }, default: 'both' }, { name: 'Какие каналы' }, { onChange: notifyHome });
+                P(c, { name: K.homeSport, type: 'trigger', default: true }, { name: 'Играют сейчас (Спорт)', description: 'Матчи любимых команд из Спорт-центра, идущие в прямом эфире' }, { onChange: notifyHome });
                 P(c, { name: K.homePos, type: 'select', values: { 'top': 'Вверху главной', 'bottom': 'Внизу главной' }, default: 'top' }, { name: 'Позиция на главной' }, { onChange: notifyHome });
             }],
             ['clear', 'Очистка', function (c) {
