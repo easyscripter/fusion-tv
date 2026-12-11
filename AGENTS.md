@@ -1,14 +1,30 @@
 <!-- autopilot:start -->
 # FusionTV — IPTV-плагин для Lampa
 
-IPTV-плагин для Lampa (M3U, EPG, архив, избранное, спорт-центр, QR-ввод). Код намеренно на ES5 для совместимости со старыми ТВ-браузерами.
+IPTV-плагин для Lampa (M3U, EPG, архив, избранное, спорт-центр, QR-ввод) без npm-зависимостей.
+
+## Точки входа
+
+- `core.js`, `sport-core.js` — парсеры M3U/XMLTV/архива и спорт-источников (`window.IptvCore`, `window.SportCore` и `module.exports` для Node).
+- `player.js`, `sport.js` — экран плеера эфира/архива (`window.IptvPlayer`) и интерфейс спорт-центра.
+- `ui.js` — экран плагина, настройки Lampa (`iptv_lite*`), IndexedDB-кэш EPG и мост `window.FusionIptv`.
+- `home.js` — строки избранного и недавних каналов на главной Lampa (`Lampa.ContentRows`, `window.IptvHome`).
+- `build.sh` — сборка `vendor/qrcode.js`, `CHANGELOG.md` (верхний `##` задаёт версию) и исходников в `iptv.js`.
 
 ## Команды
 
 | Команда | Что делает |
 |---------|------------|
 | `sh build.sh` | Собрать `iptv.js` из исходников и проверить синтаксис (`node --check`) |
-| `node test.js && node test-player.js && node test-sport.js` | Запустить тесты ядра, плеера и спорт-центра |
+| `node test.js && node test-player.js && node test-sport.js && node test-home.js` | Запустить все тесты (ядро, плеер, спорт-центр, главная) |
+| `node test-home.js` | Запустить только тест главной страницы |
+
+## Подводные камни
+
+- Строгий ES5 во всех исходниках (`var`, `function`, `+`; без `let`/`const`/стрелок/`class`/шаблонных строк/`async`/`await`) ради старых ТВ-браузеров.
+- `iptv.js` — артефакт сборки; вручную не править, после изменений пересобирать через `sh build.sh`.
+- При смене настроек без открытого экрана плагина (`!S.refresh`) `applyOffscreen(rl)` при смене URL сбрасывает `S.raw`, `S.channels` и `readyP = null`, иначе обновляет `S.channels` через `applyFilters()` — нельзя оставлять устаревший список для `window.FusionIptv`.
+- `window.FusionIptv.ready()` сбрасывает `readyP = null` и при успехе, и при ошибке, чтобы следующий заход мог повторить загрузку.
 
 ## Как здесь работает Autopilot
 

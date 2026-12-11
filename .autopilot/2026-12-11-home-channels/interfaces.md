@@ -61,4 +61,10 @@
 2. Синтаксическая и сборочная проверка: `sh build.sh` (`node --check iptv.js`) + прогон всех существующих тестов `node test.js && node test-player.js && node test-sport.js && node test-home.js`.
 
 ## Что построили завершённые таски
-*(заполняется по мере закрытия тасков)*
+
+### T01 — Каналы FusionTV на главной странице Lampa
+- `window.FusionIptv`: `favChannels()`, `recentChannels()`, `isFav(ch)`, `toggleFav(ch)`, `play(ch, list)`, `cardMenu(ch, list, onChanged)`, `openPlugin()`, `homeConfig()`, `onHomeChange(fn)`
+- `window.IptvHome`: `epgNow(programs, nowSec)`, `buildCard(ch, list)`, `syncRows()`, `init()`
+- `Lampa.Storage` keys: `iptv_lite_home`, `iptv_lite_home_source`, `iptv_lite_home_pos`; Settings component: `iptv_lite_home`
+- `Lampa.ContentRows`: `fusion_tv_fav` (`index` 0/98), `fusion_tv_recent` (`index` 1/99), `screen: ['main']`
+
