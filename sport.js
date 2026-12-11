@@ -59,10 +59,10 @@
         // таблицы: выбор лиги, карточки «мои команды», строки с колонками
         '.sprt-chips{display:flex;flex-wrap:wrap;gap:.5em;margin-bottom:.4em}.sprt-chip{padding:.5em 1em;border-radius:2em;background:rgba(255,255,255,.1);font-size:.95em}.sprt-chip.on{background:rgba(59,130,246,.55)}.sprt-chip.focus{background:#fff;color:#000}' +
         '.sprt-mine__pos{font-size:1.6em;font-weight:700;margin-left:.6em;white-space:nowrap}' +
-        '.sprt-tr{display:flex;align-items:center;padding:.35em .8em;border-radius:.4em;margin-bottom:.2em;background:rgba(255,255,255,.06);border:2px solid transparent}.sprt-tr.hd{background:none;opacity:.6;font-size:.85em}' +
+        '.sprt-tr{display:flex;align-items:center;padding:.35em .8em;border-radius:.4em;margin-bottom:.2em;background:rgba(255,255,255,.06);border:2px solid transparent;box-sizing:border-box}.sprt-tr.hd{background:none;opacity:.6}' +
         '.sprt-tr.fav{background:rgba(251,191,36,.16);border-color:rgba(251,191,36,.5)}.sprt-tr.focus{background:#fff;color:#000;border-color:#fff}' +
         '.sprt-tr__p{width:2.4em;flex-shrink:0;opacity:.8}.sprt-tr__n{flex:1;min-width:0;display:flex;align-items:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.sprt-tr__n img{width:1.5em;height:1.5em;object-fit:contain;margin-right:.6em;flex-shrink:0}' +
-        '.sprt-tr__c{width:4.2em;flex-shrink:0;text-align:right}.sprt-tr__c:last-child{font-weight:700}' +
+        '.sprt-tr__c{width:4.2em;flex-shrink:0;text-align:right;white-space:nowrap}.sprt-tr__c:last-child{font-weight:700}' +
         '.sprt-empty{padding:2em;opacity:.7;line-height:1.5}.sprt-sub{font-size:1.1em;font-weight:600;margin:1em 0 .5em}' +
         '.sprt-grid{display:flex;flex-wrap:wrap;gap:.5em}.sprt-tile{display:flex;align-items:center;padding:.7em 1.1em;border-radius:.4em;background:rgba(255,255,255,.08);font-size:1.05em}' +
         '.sprt-tile img{width:1.6em;height:1.6em;object-fit:contain;margin-right:.6em}.sprt-tile.on{background:rgba(59,130,246,.55)}.sprt-tile.focus{background:#fff;color:#000}' +
@@ -263,7 +263,7 @@
                     });
                 }
                 if (!items.length) { Lampa.Noty.show('В плейлисте нет подходящих каналов'); return back(); }
-                Lampa.Select.show({ title: esc(title), items: items, onBack: back, onSelect: function (a) { I.watch(a.ch, a.prog); } });
+                Lampa.Select.show({ title: esc(title), items: items, onBack: back, onSelect: function (a) { back(); I.watch(a.ch, a.prog); } });
             }, function (e) { Lampa.Noty.show(esc('Плейлист: ' + (e && e.message || 'не загрузился'))); back(); });
         }
 
@@ -621,11 +621,67 @@
 
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.8 2.8-1.4 4.4H9.6l-1.4-4.4z"/><path d="M12 3v4.5M15.8 10.3L20 9M14.4 14.7l2.6 3.5M9.6 14.7l-2.6 3.5M8.2 10.3L4 9"/></svg>';
 
+    function openSport() {
+        Lampa.Activity.push({ url: '', title: NAME, component: 'fusion_sport', page: 1 });
+    }
+
+    // «Где смотреть» для запуска матча с главной страницы Lampa
+    function whereFromHome(ev) {
+        var I = window.FusionIptv;
+        var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
+        var back = function () { if (prev) Lampa.Controller.toggle(prev); };
+        if (!I || !I.configured()) { Lampa.Noty.show('Добавьте плейлист в Настройки → FusionTV'); return back(); }
+        Lampa.Noty.show('Ищу в плейлисте...');
+        I.ready().then(function () {
+            var r = SC.findBroadcasts([ev], I.channels(), I.programs, now()), m = r.byEvent[ev.id] || [], items, title;
+            if (m.length) {
+                title = 'Где смотреть: ' + ev.name;
+                items = m.map(function (x) { return { title: esc(x.ch.name + ' · ' + hm(x.prog[0]) + ' ' + (x.prog[2] || '')), ch: x.ch, prog: x.prog }; });
+            } else {
+                title = 'Точной передачи в программе нет. Спортивные каналы';
+                var t = ev.start;
+                items = r.sport.slice(0, 15).map(function (c) {
+                    var cur = I.programs(c).filter(function (p) { return p[0] <= t && t < p[1]; })[0];
+                    return { title: esc(c.name + (cur ? ' · ' + cur[2] : '')), ch: c, prog: ev.state === 'post' ? cur : null };
+                });
+            }
+            if (!items.length) { Lampa.Noty.show('В плейлисте нет подходящих каналов'); return back(); }
+            Lampa.Select.show({ title: esc(title), items: items, onBack: back, onSelect: function (a) { back(); I.watch(a.ch, a.prog); } });
+        }, function (e) { Lampa.Noty.show(esc('Плейлист: ' + (e && e.message || 'не загрузился'))); back(); });
+    }
+
+    // Мост для главной страницы Lampa: сегодняшние матчи любимых команд из Спорт-центра
+    window.FusionSport = {
+        hasFavTeams: function () { return getCfg().teams.length > 0; },
+        todayFavEvents: function () {
+            var cfg = getCfg();
+            if (!cfg.teams.length) return Promise.resolve([]);
+            var lgIds = [];
+            cfg.teams.forEach(function (t) { if (t && t.lg && lgIds.indexOf(t.lg) < 0) lgIds.push(t.lg); });
+            if (!lgIds.length) return Promise.resolve([]);
+            var today = SC.dayStart(now());
+            // back: 1 и fwd: 1 нужны из-за разницы часовых поясов (например, матчи НХЛ/НБА в 03:00–06:00 МСК лежат в вчерашней дате ESPN)
+            return SC.loadLeagues(DEPS, lgIds, { back: 1, fwd: 1 }).then(function (r) {
+                var list = (r && r.events || []).filter(function (e) {
+                    return e && SC.isFav(e, cfg.teams) && (SC.dayStart(e.start) === today || e.state === 'in');
+                });
+                list.sort(function (a, b) {
+                    return (b.state === 'in') - (a.state === 'in') || (a.state === 'post') - (b.state === 'post') || a.start - b.start;
+                });
+                return list;
+            });
+        },
+        isFavTeam: function (lg, team) { return SC.isFav({ lg: lg, home: team, away: null }, getCfg().teams); },
+        leagueName: function (lg) { var info = SC.leagueInfo(lg); return info ? info.name : ''; },
+        whereMenu: whereFromHome,
+        openSport: openSport
+    };
+
     function add() {
         $('head').append('<style>' + CSS + '</style>');
         Lampa.Component.add('fusion_sport', Comp);
         var item = $('<li class="menu__item selector"><div class="menu__ico">' + ICON + '</div><div class="menu__text">' + NAME + '</div></li>');
-        item.on('hover:enter', function () { Lampa.Activity.push({ url: '', title: NAME, component: 'fusion_sport', page: 1 }); });
+        item.on('hover:enter', openSport);
         $('.menu .menu__list').eq(0).append(item);
     }
 
