@@ -5332,17 +5332,18 @@ window.IptvPlayer = (function () {
 (function () {
     if (window.iptv_home_ready) return;
 
-    var CSS = '.iptvh-card{width:18em;flex-shrink:0;margin-right:1.2em;padding:.85em 1em;border-radius:.65em;background:rgba(255,255,255,.08);box-sizing:border-box;transition:transform .15s,background .15s,box-shadow .15s;position:relative}' +
-        '.iptvh-card.focus{background:rgba(255,255,255,.18);box-shadow:0 0 0 .18em #fff;transform:scale(1.03)}' +
-        '.iptvh-card__head{display:flex;align-items:center;gap:.75em}' +
-        '.iptvh-card__logo{width:3.4em;height:2.6em;flex-shrink:0;border-radius:.4em;background:rgba(0,0,0,.28);display:flex;align-items:center;justify-content:center;overflow:hidden}' +
-        '.iptvh-card__logo img{max-width:90%;max-height:90%;object-fit:contain;display:block}' +
-        '.iptvh-card__mono{font-weight:700;font-size:1.05em;letter-spacing:.04em;opacity:.85}' +
-        '.iptvh-card__name{flex:1;min-width:0;font-size:1.05em;font-weight:600;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}' +
-        '.iptvh-card__epg{margin-top:.65em}' +
-        '.iptvh-card__prog{font-size:.85em;opacity:.78;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
-        '.iptvh-card__bar{margin-top:.35em;height:.24em;border-radius:.2em;background:rgba(255,255,255,.18);overflow:hidden}' +
-        '.iptvh-card__fill{height:100%;background:#fff;border-radius:.2em}';
+    var CSS = '.iptvh-card{width:21em;flex-shrink:0;margin-right:1.5em;position:relative;box-sizing:border-box}' +
+        '.iptvh-card:last-child{margin-right:0}' +
+        '.iptvh-card__view{position:relative;width:100%;padding-bottom:56.25%;border-radius:1em;background:rgba(255,255,255,.08);overflow:hidden;transition:transform .15s,background .15s,box-shadow .15s}' +
+        '.iptvh-card.focus .iptvh-card__view{background:rgba(255,255,255,.15);box-shadow:0 0 0 .25em #fff;transform:scale(1.02)}' +
+        '.iptvh-card__logo{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;padding:1em;box-sizing:border-box}' +
+        '.iptvh-card__logo img{width:100%;height:100%;object-fit:contain;display:block}' +
+        '.iptvh-card__mono{font-weight:700;font-size:2.4em;letter-spacing:.06em;opacity:.85}' +
+        '.iptvh-card__bar{position:absolute;left:0;right:0;bottom:0;height:.28em;background:rgba(0,0,0,.45);overflow:hidden}' +
+        '.iptvh-card__fill{height:100%;background:#fff}' +
+        '.iptvh-card__meta{margin-top:.7em}' +
+        '.iptvh-card__name{font-size:1.15em;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+        '.iptvh-card__prog{margin-top:.22em;font-size:.92em;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}';
 
     var inited = false;
     var favRow = null;
@@ -5385,7 +5386,7 @@ window.IptvPlayer = (function () {
                 if (el) return;
                 var api = window.FusionIptv;
                 el = $('<div class="iptvh-card selector"></div>');
-                var head = $('<div class="iptvh-card__head"></div>');
+                var view = $('<div class="iptvh-card__view"></div>');
                 var logoBox = $('<div class="iptvh-card__logo"></div>');
                 var showMono = function () {
                     logoBox.empty().append($('<div class="iptvh-card__mono"></div>').text(monogram(ch.name)));
@@ -5399,21 +5400,26 @@ window.IptvPlayer = (function () {
                 } else {
                     showMono();
                 }
-                var nameEl = $('<div class="iptvh-card__name"></div>').text((ch && ch.name) || '');
-                head.append(logoBox).append(nameEl);
-                el.append(head);
+                view.append(logoBox);
 
                 var progs = api && api.programs && ch ? api.programs(ch) : [];
                 var cur = epgNow(progs);
                 if (cur) {
-                    var epgEl = $('<div class="iptvh-card__epg"></div>');
-                    var progEl = $('<div class="iptvh-card__prog"></div>').text(cur.title);
                     var barEl = $('<div class="iptvh-card__bar"></div>');
                     var fillEl = $('<div class="iptvh-card__fill"></div>').css('width', cur.percent + '%');
                     barEl.append(fillEl);
-                    epgEl.append(progEl).append(barEl);
-                    el.append(epgEl);
+                    view.append(barEl);
                 }
+                el.append(view);
+
+                var meta = $('<div class="iptvh-card__meta"></div>');
+                var nameEl = $('<div class="iptvh-card__name"></div>').text((ch && ch.name) || '');
+                meta.append(nameEl);
+                if (cur) {
+                    var progEl = $('<div class="iptvh-card__prog"></div>').text(cur.title);
+                    meta.append(progEl);
+                }
+                el.append(meta);
 
                 el.on('hover:focus', function () {
                     if (typeof card.onFocus === 'function') card.onFocus(el[0], ch);
@@ -5477,7 +5483,7 @@ window.IptvPlayer = (function () {
                         results: items,
                         params: {
                             items: {
-                                view: 12,
+                                view: items.length,
                                 mapping: 'line'
                             }
                         },

@@ -199,7 +199,8 @@ function loadHome(opts) {
     assert.ok(el1.hasClass('iptvh-card') && el1.hasClass('selector'));
     assert.strictEqual(el1.find('.iptvh-card__name').text(), 'Первый <канал>');
     assert.strictEqual(el1.find('img').attr('src'), 'https://img/1.png');
-    assert.strictEqual(el1.find('.iptvh-card__epg').length, 1);
+    assert.strictEqual(el1.find('.iptvh-card__view').length, 1);
+    assert.strictEqual(el1.find('.iptvh-card__bar').length, 1);
     assert.strictEqual(el1.find('.iptvh-card__prog').text(), 'Новости <24>');
     assert.strictEqual(el1.find('.iptvh-card__fill').css('width'), '50%');
 
@@ -218,7 +219,8 @@ function loadHome(opts) {
     const el2 = c2.render();
     assert.strictEqual(el2.find('img').length, 0);
     assert.strictEqual(el2.find('.iptvh-card__mono').text(), 'НТ');
-    assert.strictEqual(el2.find('.iptvh-card__epg').length, 0);
+    assert.strictEqual(el2.find('.iptvh-card__bar').length, 0);
+    assert.strictEqual(el2.find('.iptvh-card__prog').length, 0);
 }
 
 // 3. init, защита от повторной инициализации, syncRows и отсутствие ContentRows
@@ -314,11 +316,13 @@ async function testRowCallbacks() {
     r = await callRow(rows[0]);
     assert.strictEqual(r.results.length, 0);
 
-    // успех с каналами -> title, results, createInstance на элементе (не на строке!), onMore
-    favList = [{ id: 'f1', name: 'Fav 1', url: 'http://f1' }];
+    // успех с каналами (>12 штук) -> title, results, view === results.length (чтобы прокручивались все), createInstance на элементе, onMore
+    favList = [];
+    for (let i = 1; i <= 15; i++) favList.push({ id: 'f' + i, name: 'Fav ' + i, url: 'http://f' + i });
     r = await callRow(rows[0]);
     assert.strictEqual(r.title, 'FusionTV — Избранное');
-    assert.strictEqual(r.results.length, 1);
+    assert.strictEqual(r.results.length, 15);
+    assert.strictEqual(r.params.items.view, 15, 'view должен покрывать все каналы для корректной горизонтальной прокрутки');
     assert.strictEqual(r.params.createInstance, undefined, 'createInstance не должен быть на params строки (иначе Lampa заменит Line вместо Card)');
     assert.strictEqual(typeof r.results[0].params.createInstance, 'function');
     const inst = r.results[0].params.createInstance(r.results[0]);
