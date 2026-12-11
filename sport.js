@@ -59,10 +59,10 @@
         // таблицы: выбор лиги, карточки «мои команды», строки с колонками
         '.sprt-chips{display:flex;flex-wrap:wrap;gap:.5em;margin-bottom:.4em}.sprt-chip{padding:.5em 1em;border-radius:2em;background:rgba(255,255,255,.1);font-size:.95em}.sprt-chip.on{background:rgba(59,130,246,.55)}.sprt-chip.focus{background:#fff;color:#000}' +
         '.sprt-mine__pos{font-size:1.6em;font-weight:700;margin-left:.6em;white-space:nowrap}' +
-        '.sprt-tr{display:flex;align-items:center;padding:.35em .8em;border-radius:.4em;margin-bottom:.2em;background:rgba(255,255,255,.06);border:2px solid transparent}.sprt-tr.hd{background:none;opacity:.6;font-size:.85em}' +
+        '.sprt-tr{display:flex;align-items:center;padding:.35em .8em;border-radius:.4em;margin-bottom:.2em;background:rgba(255,255,255,.06);border:2px solid transparent;box-sizing:border-box}.sprt-tr.hd{background:none;opacity:.6}' +
         '.sprt-tr.fav{background:rgba(251,191,36,.16);border-color:rgba(251,191,36,.5)}.sprt-tr.focus{background:#fff;color:#000;border-color:#fff}' +
         '.sprt-tr__p{width:2.4em;flex-shrink:0;opacity:.8}.sprt-tr__n{flex:1;min-width:0;display:flex;align-items:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.sprt-tr__n img{width:1.5em;height:1.5em;object-fit:contain;margin-right:.6em;flex-shrink:0}' +
-        '.sprt-tr__c{width:4.2em;flex-shrink:0;text-align:right}.sprt-tr__c:last-child{font-weight:700}' +
+        '.sprt-tr__c{width:4.2em;flex-shrink:0;text-align:right;white-space:nowrap}.sprt-tr__c:last-child{font-weight:700}' +
         '.sprt-empty{padding:2em;opacity:.7;line-height:1.5}.sprt-sub{font-size:1.1em;font-weight:600;margin:1em 0 .5em}' +
         '.sprt-grid{display:flex;flex-wrap:wrap;gap:.5em}.sprt-tile{display:flex;align-items:center;padding:.7em 1.1em;border-radius:.4em;background:rgba(255,255,255,.08);font-size:1.05em}' +
         '.sprt-tile img{width:1.6em;height:1.6em;object-fit:contain;margin-right:.6em}.sprt-tile.on{background:rgba(59,130,246,.55)}.sprt-tile.focus{background:#fff;color:#000}' +
