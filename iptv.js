@@ -2855,10 +2855,10 @@ window.IptvPlayer = (function () {
         pauseEv = false;
         if (want === false && pv && typeof pv.play === 'function') {
             pv.play();
-            if (!pauseEv) st.paused = (v && typeof v.paused === 'boolean') ? v.paused : false;
+            if (!pauseEv) st.paused = false;
         } else if (pv && typeof pv.playpause === 'function') {
             pv.playpause();
-            if (!pauseEv) st.paused = (v && typeof v.paused === 'boolean') ? v.paused : !curPaused;
+            if (!pauseEv) st.paused = (v && typeof v.paused === 'boolean' && v.paused !== curPaused) ? v.paused : !curPaused;
         } else if (v) {
             if (curPaused) {
                 if (typeof v.play !== 'function') return;
@@ -2949,7 +2949,9 @@ window.IptvPlayer = (function () {
     function openSize() {
         if (!st) return;
         if (triggerPanelBtn('.player-panel__size')) return;
-        var items = SIZES.map(function (x) { return { title: x[1], val: x[0], selected: st.size === x[0] }; });
+        var curSize = (Lampa.Storage && typeof Lampa.Storage.field === 'function' && Lampa.Storage.field('player_size')) || st.size || 'default';
+        st.size = curSize;
+        var items = SIZES.map(function (x) { return { title: x[1], val: x[0], selected: curSize === x[0] }; });
         showInfo(false);
         Lampa.Select.show({
             title: 'Масштаб экрана',
@@ -2960,7 +2962,10 @@ window.IptvPlayer = (function () {
                 if (Lampa.PlayerVideo && typeof Lampa.PlayerVideo.size === 'function') Lampa.PlayerVideo.size(a.val);
                 else {
                     var v = video();
-                    if (v && v.style) v.style.objectFit = a.val === 'cover' ? 'cover' : a.val === 'fill' ? 'fill' : 'contain';
+                    if (v && v.style) {
+                        v.style.objectFit = a.val === 'cover' ? 'cover' : a.val === 'fill' ? 'fill' : 'contain';
+                        v.style.transform = a.val === 's115' ? 'scale(1.15)' : a.val === 's130' ? 'scale(1.3)' : a.val === 'v115' ? 'scaleY(1.15)' : a.val === 'v130' ? 'scaleY(1.3)' : '';
+                    }
                 }
                 if (Lampa.Storage && typeof Lampa.Storage.set === 'function') Lampa.Storage.set('player_size', a.val);
                 Lampa.Controller.toggle(CTRL);
@@ -4081,7 +4086,7 @@ window.IptvPlayer = (function () {
                     });
                 }
                 if (!items.length) { Lampa.Noty.show('В плейлисте нет подходящих каналов'); return back(); }
-                Lampa.Select.show({ title: esc(title), items: items, onBack: back, onSelect: function (a) { I.watch(a.ch, a.prog); } });
+                Lampa.Select.show({ title: esc(title), items: items, onBack: back, onSelect: function (a) { back(); I.watch(a.ch, a.prog); } });
             }, function (e) { Lampa.Noty.show(esc('Плейлист: ' + (e && e.message || 'не загрузился'))); back(); });
         }
 
@@ -4464,7 +4469,7 @@ window.IptvPlayer = (function () {
                 });
             }
             if (!items.length) { Lampa.Noty.show('В плейлисте нет подходящих каналов'); return back(); }
-            Lampa.Select.show({ title: esc(title), items: items, onBack: back, onSelect: function (a) { I.watch(a.ch, a.prog); } });
+            Lampa.Select.show({ title: esc(title), items: items, onBack: back, onSelect: function (a) { back(); I.watch(a.ch, a.prog); } });
         }, function (e) { Lampa.Noty.show(esc('Плейлист: ' + (e && e.message || 'не загрузился'))); back(); });
     }
 
@@ -4481,7 +4486,7 @@ window.IptvPlayer = (function () {
             // back: 1 и fwd: 1 нужны из-за разницы часовых поясов (например, матчи НХЛ/НБА в 03:00–06:00 МСК лежат в вчерашней дате ESPN)
             return SC.loadLeagues(DEPS, lgIds, { back: 1, fwd: 1 }).then(function (r) {
                 var list = (r && r.events || []).filter(function (e) {
-                    return e && SC.isFav(e, cfg.teams) && (SC.dayStart(e.start) === today || (e.tour && e.state === 'in'));
+                    return e && SC.isFav(e, cfg.teams) && (SC.dayStart(e.start) === today || e.state === 'in');
                 });
                 list.sort(function (a, b) {
                     return (b.state === 'in') - (a.state === 'in') || (a.state === 'post') - (b.state === 'post') || a.start - b.start;
@@ -4618,9 +4623,9 @@ window.IptvPlayer = (function () {
         Lampa.Select.show({
             title: esc(ch.name), items: items, onBack: back,
             onSelect: function (a) {
-                if (a.act === 'play') playLive(ch, list && list.length ? list : S.channels);
+                if (a.act === 'play') { back(); playLive(ch, list && list.length ? list : S.channels); }
                 else if (a.act === 'arch') archiveMenu(ch, back, list && list.length ? list : S.channels);
-                else if (a.act === 'open') openPlugin();
+                else if (a.act === 'open') { back(); openPlugin(); }
                 else {
                     toggleFav(ch);
                     Lampa.Noty.show(fav ? 'Убрано из избранного' : 'Добавлено в избранное');
@@ -4672,10 +4677,10 @@ window.IptvPlayer = (function () {
 
     // настройки применяются сразу, без перезагрузки Лампы: экран плагина (если открыт) перестраивается через S.refresh,
     // а если экрана нет, при следующем открытии всё загрузится заново
-    var applyTimer = null, applyReload = false;
+    var applyTimer = null, applyReload = false, loadSeq = 0;
     function applyOffscreen(rl) {
         S.dirty = true;
-        if (rl) { S.raw = []; S.channels = []; readyP = null; }
+        if (rl) { loadSeq++; S.raw = []; S.channels = []; readyP = null; }
         else applyFilters();
     }
     function applySettings(reload) {
@@ -4688,7 +4693,7 @@ window.IptvPlayer = (function () {
             S.dirty = false;
             if (!rl) { applyFilters(); return S.refresh(); }
             Lampa.Noty.show('Плейлист: загрузка...');
-            loadPlaylist().then(function () { Lampa.Noty.show('Плейлист обновлён: ' + S.channels.length + ' каналов'); S.refresh(); })
+            loadPlaylist().then(function (p) { if (p && p.stale) return; Lampa.Noty.show('Плейлист обновлён: ' + S.channels.length + ' каналов'); S.refresh(); })
                 .catch(function (e) { Lampa.Noty.show(esc(String(e && e.message || e))); });
         }, 300);
     }
@@ -4698,7 +4703,8 @@ window.IptvPlayer = (function () {
         if (plBusy) { Lampa.Noty.show('Плейлист уже обновляется'); return Promise.resolve(); }
         plBusy = true;
         Lampa.Noty.show('Плейлист: загрузка...');
-        return loadPlaylist().then(function () {
+        return loadPlaylist().then(function (p) {
+            if (p && p.stale) return;
             Lampa.Noty.show('Плейлист обновлён: ' + S.channels.length + ' каналов');
             if (S.refresh) S.refresh();
             // новая ссылка на EPG из плейлиста; если EPG ещё не грузили, подтягиваем
@@ -4709,15 +4715,17 @@ window.IptvPlayer = (function () {
     function loadPlaylist() {
         var url = Lampa.Storage.get(K.url, '');
         if (!url) return Promise.reject(new Error('Ссылка на плейлист не задана'));
+        var seq = ++loadSeq;
         return new Promise(function (res, rej) {
             new Lampa.Reguest().native(url, res, function (e) { rej(new Error('Не удалось загрузить плейлист' + (e && e.status ? ' [' + e.status + ']' : ''))); }, false, { dataType: 'text' });
         }).then(function (txt) {
+            if (seq !== loadSeq) return { channels: S.channels, epg: S.epgUrl, stale: true };
             var p = C.parseM3U(String(txt));
             if (!p.channels.length) throw new Error('В плейлисте нет каналов');
             S.raw = p.channels; applyFilters();
             S.epgUrl = p.epg; S.plUpdated = Date.now(); S.plError = '';
             return p;
-        }).catch(function (e) { S.plError = String(e && e.message || e); throw e; });
+        }).catch(function (e) { if (seq === loadSeq) S.plError = String(e && e.message || e); throw e; });
     }
 
     // ---------- EPG ----------
@@ -4845,7 +4853,7 @@ window.IptvPlayer = (function () {
             Lampa.Select.show({
                 title: esc(ch.name + ' · ' + d),
                 items: by[d].map(function (p) { return { title: esc(hm(p[0]) + '  ' + p[2]), p: p }; }),
-                onSelect: function (a) { playArchive(ch, list, list.indexOf(a.p), chList); },
+                onSelect: function (a) { back(); playArchive(ch, list, list.indexOf(a.p), chList); },
                 onBack: function () { setTimeout(pickDay, 0); }
             });
         }
@@ -5243,7 +5251,7 @@ window.IptvPlayer = (function () {
             Lampa.Select.show({
                 title: esc(ch.name), items: items, onBack: back,
                 onSelect: function (a) {
-                    if (a.act === 'play') playLive(ch, chans);
+                    if (a.act === 'play') { back(); playLive(ch, chans); }
                     else if (a.act === 'arch') archiveMenu(ch, back, chans);
                     else {
                         toggleFav(ch);
@@ -5551,6 +5559,7 @@ window.IptvPlayer = (function () {
         '.iptvh-sport__tour{font-size:1.05em;font-weight:600;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}';
 
     var inited = false;
+    var MAX_HOME = 40;
     var sportRow = null;
     var favRow = null;
     var recentRow = null;
@@ -5732,8 +5741,8 @@ window.IptvPlayer = (function () {
                         ],
                         onBack: back,
                         onSelect: function (a) {
-                            if (a.act === 'where' && curSport.whereMenu) curSport.whereMenu(ev);
-                            else if (a.act === 'open' && curSport.openSport) curSport.openSport();
+                            if (a.act === 'where' && curSport.whereMenu) { back(); curSport.whereMenu(ev); }
+                            else if (a.act === 'open' && curSport.openSport) { back(); curSport.openSport(); }
                         }
                     });
                 });
@@ -5770,7 +5779,7 @@ window.IptvPlayer = (function () {
                 }
                 Promise.resolve(p).then(function (events) {
                     if (!events || !events.length) return done({ results: [] });
-                    var items = events.map(function (ev) {
+                    var items = events.slice(0, MAX_HOME).map(function (ev) {
                         return {
                             name: ev.name || '',
                             title: ev.name || '',
@@ -5819,7 +5828,7 @@ window.IptvPlayer = (function () {
                 Promise.resolve(p).then(function () {
                     var list = kind === 'fav' ? api.favChannels() : api.recentChannels();
                     if (!list || !list.length) return done({ results: [] });
-                    var items = list.map(function (ch) {
+                    var items = list.slice(0, MAX_HOME).map(function (ch) {
                         return {
                             name: ch.name,
                             title: ch.name,

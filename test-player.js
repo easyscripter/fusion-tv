@@ -331,6 +331,40 @@ assert.strictEqual(toggled[toggled.length - 1], 'prev');
     assert.ok(l.includes('panelBtn:.player-panel__tracks:hover:enter'));
     assert.ok(l.includes('panelBtn:.player-panel__subs:hover:enter'));
     assert.ok(l.includes('panelBtn:.player-panel__size:hover:enter'));
+
+    // 5. Фоллбэк масштаба без PlayerVideo.size (transform + актуальный Storage.field) и асинхронный playpause
+    const origSize = Lampa.PlayerVideo.size;
+    const origField = Lampa.Storage.field;
+    const origPP2 = Lampa.PlayerVideo.playpause;
+    let storedSize = 's115';
+    Lampa.PlayerVideo.size = undefined;
+    Lampa.Storage.field = (k) => (k === 'player_size' ? storedSize : '');
+    Lampa.PlayerVideo.playpause = () => { log.push('async-playpause'); }; // без синхронного события и без смены video.paused
+    run(A, () => {
+        videoObj = { currentTime: 5, paused: false, style: {} };
+        const bSize = btnByText('Масштаб');
+        bSize.onclick();
+        assert.strictEqual(lastSelect.items.find((x) => x.val === 's115').selected, true, 'openSize должен читать актуальный player_size');
+        lastSelect.onSelect(lastSelect.items.find((x) => x.val === 's130'));
+        assert.strictEqual(videoObj.style.objectFit, 'contain');
+        assert.strictEqual(videoObj.style.transform, 'scale(1.3)');
+        storedSize = 'cover';
+        ctrl.enter();
+        bSize.onclick();
+        assert.strictEqual(lastSelect.items.find((x) => x.val === 'cover').selected, true);
+        lastSelect.onSelect(lastSelect.items.find((x) => x.val === 'cover'));
+        assert.strictEqual(videoObj.style.objectFit, 'cover');
+        assert.strictEqual(videoObj.style.transform, '');
+        // асинхронный playpause: статус паузы и бейдж переключаются оптимистично
+        ctrl.enter();
+        keys({ code: 32 });
+        assert.strictEqual(findCls(document.body, 'fp-badge')[0].textContent, 'Пауза');
+        keys({ code: 32 });
+        assert.strictEqual(findCls(document.body, 'fp-badge')[0].style.display, 'none');
+    });
+    Lampa.PlayerVideo.size = origSize;
+    Lampa.Storage.field = origField;
+    Lampa.PlayerVideo.playpause = origPP2;
 }
 
 // R05: IptvPlayer.open(ch, list, env, arch) сразу стартует в архивном режиме с бейджем, кнопкой «Эфир», перемоткой и автопереходом по ended

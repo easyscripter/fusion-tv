@@ -338,6 +338,13 @@ async function testRowCallbacks() {
     assert.ok(inst.render(true).hasClass('iptvh-card'));
     r.onMore();
     assert.strictEqual(openedPlugin, 1);
+
+    // длинный список избранного ограничивается MAX_HOME (40) карточками на главной
+    favList = [];
+    for (let i = 1; i <= 55; i++) favList.push({ id: 'f' + i, name: 'Fav ' + i, url: 'http://f' + i });
+    r = await callRow(favRowObj);
+    assert.strictEqual(r.results.length, 40, 'строка на главной должна ограничиваться 40 карточками');
+    assert.strictEqual(r.params.items.view, 40);
 }
 
 // 5. Мост window.FusionIptv и настройки «На главной» в ui.js
@@ -772,6 +779,12 @@ async function testSportTodayRow() {
                         home: { id: '26', name: 'Florida Panthers', logo: '', score: '2' },
                         away: { id: '16', name: 'Pittsburgh Penguins', logo: '', score: '0' },
                         tv: [], venue: ''
+                    }, {
+                        id: 'nhl2', lg: 'e:hockey/nhl', name: 'Florida Panthers — Boston Bruins',
+                        state: 'in', status: '3-й период', start: today0 - 3600,
+                        home: { id: '26', name: 'Florida Panthers', logo: '', score: '3' },
+                        away: { id: '1', name: 'Boston Bruins', logo: '', score: '2' },
+                        tv: [], venue: ''
                     }]
                 });
             }
@@ -794,8 +807,9 @@ async function testSportTodayRow() {
     assert.ok(sportCtx.FusionSport && sportCtx.FusionSport.hasFavTeams());
     const evs = await sportCtx.FusionSport.todayFavEvents();
     assert.ok(capturedOpts && capturedOpts.back >= 1 && capturedOpts.fwd >= 1, 'todayFavEvents должен запрашивать back>=1 и fwd>=1 из-за часовых поясов ESPN');
-    assert.strictEqual(evs.length, 1);
-    assert.strictEqual(evs[0].id, 'nhl1');
+    assert.strictEqual(evs.length, 2, 'идущий матч, начавшийся до полуночи, должен оставаться в Сегодня играют');
+    assert.strictEqual(evs[0].id, 'nhl2');
+    assert.strictEqual(evs[1].id, 'nhl1');
 }
 
 // 9. Единый плеер IptvPlayer для всех запусков архива (FusionIptv.watch и cardMenu -> Архив)
@@ -916,6 +930,128 @@ async function testUnifiedArchive() {
     assert.strictEqual(playerOpens[1].arch, progs[0]);
 }
 
+// 10. Восстановление контроллера перед открытием плеера/«Где смотреть» из Lampa.Select и защита от гонки loadPlaylist
+async function testSelectFocusAndRace() {
+    // 10a. homeCardMenu -> Смотреть и Архив восстанавливают 'content' до IptvPlayer.open
+    let activeCtrl = 'content';
+    let selectOpts = null;
+    const ctrlsAtOpen = [];
+    const nowSec = Math.floor(Date.now() / 1000);
+    const pastProg = [nowSec - 3600, nowSec - 1800, 'Вчерашняя', ''];
+    const m3u1 = '#EXTM3U\n#EXTINF:-1 tvg-id="c1" catchup="default" catchup-days="3",Старый\nhttp://old/1\n';
+    const m3u2 = '#EXTM3U\n#EXTINF:-1 tvg-id="c2",Новый\nhttp://new/2\n';
+    const store = { iptv_lite_url: 'https://example.com/1.m3u8' };
+    const pendingReqs = [];
+    const settingsParams = [];
+    const fakeIdb = {
+        open() {
+            const req = {};
+            setTimeout(() => {
+                req.result = {
+                    transaction() {
+                        const tx = {
+                            objectStore() {
+                                return { get() { return { result: { updated: Date.now(), map: { c1: [pastProg] } } }; } };
+                            }
+                        };
+                        setTimeout(() => { if (tx.oncomplete) tx.oncomplete(); }, 0);
+                        return tx;
+                    },
+                    close() { }
+                };
+                if (req.onsuccess) req.onsuccess();
+            }, 0);
+            return req;
+        }
+    };
+    const ctx = {
+        window: {},
+        indexedDB: fakeIdb,
+        document: { currentScript: { src: 'https://example.com/iptv.js' } },
+        $: makeJq(),
+        IptvCore: require('./core.js'),
+        IptvQR: () => ({ addData() { }, make() { }, createSvgTag() { return '<svg/>'; } }),
+        IptvChangelog: '## 1.0\n- test\n',
+        IptvPlayer: { open() { ctrlsAtOpen.push(activeCtrl); } },
+        Image: function () { },
+        Promise: Promise, Date: Date, Math: Math, Array: Array, Object: Object, String: String, RegExp: RegExp, Error: Error,
+        setTimeout: setTimeout, clearTimeout: clearTimeout, appready: true,
+        Lampa: {
+            Storage: {
+                get(k, def) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : def; },
+                set(k, v) { store[k] = v; }
+            },
+            SettingsApi: { addComponent() { }, addParam(p) { settingsParams.push(p); } },
+            Settings: { listener: { follow() { } }, update() { }, create() { } },
+            Component: { add() { } },
+            Listener: { follow() { } },
+            Activity: { push() { } },
+            Controller: { enabled: () => ({ name: activeCtrl }), toggle(n) { activeCtrl = n; } },
+            Noty: { show() { } },
+            Select: { show(o) { selectOpts = o; activeCtrl = 'select'; } },
+            Reguest: function () {
+                this.native = function (url, ok) { pendingReqs.push({ url, ok }); };
+            }
+        }
+    };
+    ctx.window = ctx;
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'ui.js'), 'utf8'), ctx);
+    const api = ctx.FusionIptv;
+
+    // 10b. Гонка при смене URL: старый запрос приходит позже, но не перезаписывает новый список
+    const p1 = api.ready();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.strictEqual(pendingReqs.length, 1);
+    store.iptv_lite_url = 'https://example.com/2.m3u8';
+    const urlParam = settingsParams.find((p) => p.param && p.param.name === 'iptv_lite_url');
+    if (urlParam && urlParam.onChange) urlParam.onChange();
+    const p2 = api.ready();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.strictEqual(pendingReqs.length, 2);
+    // Сначала завершается новый запрос, потом устаревший старый
+    pendingReqs[1].ok(m3u2);
+    await p2;
+    assert.strictEqual(api.channels().length, 1);
+    assert.strictEqual(api.channels()[0].id, 'c2');
+    pendingReqs[0].ok(m3u1);
+    await p1;
+    assert.strictEqual(api.channels().length, 1, 'устаревший ответ loadPlaylist не должен перезаписывать актуальные каналы');
+    assert.strictEqual(api.channels()[0].id, 'c2');
+
+    // Проверка восстановления контроллера из homeCardMenu -> Смотреть и Архив
+    const ch1 = { id: 'c1', name: 'Канал 1', url: 'http://1', catchup: 1 };
+    activeCtrl = 'content';
+    api.cardMenu(ch1, [ch1]);
+    assert.strictEqual(activeCtrl, 'select');
+    selectOpts.onSelect(selectOpts.items.find((i) => i.act === 'play'));
+    assert.strictEqual(ctrlsAtOpen[0], 'content', 'перед playLive из cardMenu контроллер должен вернуться в content');
+
+    activeCtrl = 'content';
+    api.cardMenu(ch1, [ch1]);
+    selectOpts.onSelect(selectOpts.items.find((i) => i.act === 'arch'));
+    selectOpts.onSelect(selectOpts.items[0]);
+    await new Promise((r) => setTimeout(r, 10));
+    selectOpts.onSelect(selectOpts.items[0]);
+    assert.strictEqual(ctrlsAtOpen[1], 'content', 'перед playArchive из archiveMenu контроллер должен вернуться в content');
+
+    // 10c. home.js hover:long на спортивной карточке восстанавливает контроллер перед whereMenu
+    let ctrlAtWhere = null;
+    activeCtrl = 'content';
+    const { ctx: hCtx } = loadHome({
+        fusionSport: {
+            leagueName: () => 'NHL',
+            whereMenu: () => { ctrlAtWhere = activeCtrl; }
+        }
+    });
+    hCtx.Lampa.Controller = { enabled: () => ({ name: activeCtrl }), toggle(n) { activeCtrl = n; } };
+    hCtx.Lampa.Select = { show(o) { selectOpts = o; activeCtrl = 'select'; } };
+    const sc = hCtx.IptvHome.buildSportCard({ id: 'e1', name: 'A — B', lg: 'nhl', state: 'in', status: 'Live' });
+    sc.render().trigger('hover:long');
+    assert.strictEqual(activeCtrl, 'select');
+    selectOpts.onSelect(selectOpts.items.find((i) => i.act === 'where'));
+    assert.strictEqual(ctrlAtWhere, 'content', 'перед whereMenu из hover:long контроллер должен вернуться в content');
+}
+
 Promise.resolve()
     .then(testRowCallbacks)
     .then(testUiBridge)
@@ -923,6 +1059,7 @@ Promise.resolve()
     .then(testPlaylistReloadWithoutPlugin)
     .then(testSportTodayRow)
     .then(testUnifiedArchive)
+    .then(testSelectFocusAndRace)
     .then(() => {
         console.log('home ok');
     }).catch((err) => {

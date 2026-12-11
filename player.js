@@ -318,10 +318,10 @@ window.IptvPlayer = (function () {
         pauseEv = false;
         if (want === false && pv && typeof pv.play === 'function') {
             pv.play();
-            if (!pauseEv) st.paused = (v && typeof v.paused === 'boolean') ? v.paused : false;
+            if (!pauseEv) st.paused = false;
         } else if (pv && typeof pv.playpause === 'function') {
             pv.playpause();
-            if (!pauseEv) st.paused = (v && typeof v.paused === 'boolean') ? v.paused : !curPaused;
+            if (!pauseEv) st.paused = (v && typeof v.paused === 'boolean' && v.paused !== curPaused) ? v.paused : !curPaused;
         } else if (v) {
             if (curPaused) {
                 if (typeof v.play !== 'function') return;
@@ -412,7 +412,9 @@ window.IptvPlayer = (function () {
     function openSize() {
         if (!st) return;
         if (triggerPanelBtn('.player-panel__size')) return;
-        var items = SIZES.map(function (x) { return { title: x[1], val: x[0], selected: st.size === x[0] }; });
+        var curSize = (Lampa.Storage && typeof Lampa.Storage.field === 'function' && Lampa.Storage.field('player_size')) || st.size || 'default';
+        st.size = curSize;
+        var items = SIZES.map(function (x) { return { title: x[1], val: x[0], selected: curSize === x[0] }; });
         showInfo(false);
         Lampa.Select.show({
             title: 'Масштаб экрана',
@@ -423,7 +425,10 @@ window.IptvPlayer = (function () {
                 if (Lampa.PlayerVideo && typeof Lampa.PlayerVideo.size === 'function') Lampa.PlayerVideo.size(a.val);
                 else {
                     var v = video();
-                    if (v && v.style) v.style.objectFit = a.val === 'cover' ? 'cover' : a.val === 'fill' ? 'fill' : 'contain';
+                    if (v && v.style) {
+                        v.style.objectFit = a.val === 'cover' ? 'cover' : a.val === 'fill' ? 'fill' : 'contain';
+                        v.style.transform = a.val === 's115' ? 'scale(1.15)' : a.val === 's130' ? 'scale(1.3)' : a.val === 'v115' ? 'scaleY(1.15)' : a.val === 'v130' ? 'scaleY(1.3)' : '';
+                    }
                 }
                 if (Lampa.Storage && typeof Lampa.Storage.set === 'function') Lampa.Storage.set('player_size', a.val);
                 Lampa.Controller.toggle(CTRL);

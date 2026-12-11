@@ -110,9 +110,9 @@
         Lampa.Select.show({
             title: esc(ch.name), items: items, onBack: back,
             onSelect: function (a) {
-                if (a.act === 'play') playLive(ch, list && list.length ? list : S.channels);
+                if (a.act === 'play') { back(); playLive(ch, list && list.length ? list : S.channels); }
                 else if (a.act === 'arch') archiveMenu(ch, back, list && list.length ? list : S.channels);
-                else if (a.act === 'open') openPlugin();
+                else if (a.act === 'open') { back(); openPlugin(); }
                 else {
                     toggleFav(ch);
                     Lampa.Noty.show(fav ? 'Убрано из избранного' : 'Добавлено в избранное');
@@ -164,10 +164,10 @@
 
     // настройки применяются сразу, без перезагрузки Лампы: экран плагина (если открыт) перестраивается через S.refresh,
     // а если экрана нет, при следующем открытии всё загрузится заново
-    var applyTimer = null, applyReload = false;
+    var applyTimer = null, applyReload = false, loadSeq = 0;
     function applyOffscreen(rl) {
         S.dirty = true;
-        if (rl) { S.raw = []; S.channels = []; readyP = null; }
+        if (rl) { loadSeq++; S.raw = []; S.channels = []; readyP = null; }
         else applyFilters();
     }
     function applySettings(reload) {
@@ -180,7 +180,7 @@
             S.dirty = false;
             if (!rl) { applyFilters(); return S.refresh(); }
             Lampa.Noty.show('Плейлист: загрузка...');
-            loadPlaylist().then(function () { Lampa.Noty.show('Плейлист обновлён: ' + S.channels.length + ' каналов'); S.refresh(); })
+            loadPlaylist().then(function (p) { if (p && p.stale) return; Lampa.Noty.show('Плейлист обновлён: ' + S.channels.length + ' каналов'); S.refresh(); })
                 .catch(function (e) { Lampa.Noty.show(esc(String(e && e.message || e))); });
         }, 300);
     }
@@ -190,7 +190,8 @@
         if (plBusy) { Lampa.Noty.show('Плейлист уже обновляется'); return Promise.resolve(); }
         plBusy = true;
         Lampa.Noty.show('Плейлист: загрузка...');
-        return loadPlaylist().then(function () {
+        return loadPlaylist().then(function (p) {
+            if (p && p.stale) return;
             Lampa.Noty.show('Плейлист обновлён: ' + S.channels.length + ' каналов');
             if (S.refresh) S.refresh();
             // новая ссылка на EPG из плейлиста; если EPG ещё не грузили, подтягиваем
@@ -201,15 +202,17 @@
     function loadPlaylist() {
         var url = Lampa.Storage.get(K.url, '');
         if (!url) return Promise.reject(new Error('Ссылка на плейлист не задана'));
+        var seq = ++loadSeq;
         return new Promise(function (res, rej) {
             new Lampa.Reguest().native(url, res, function (e) { rej(new Error('Не удалось загрузить плейлист' + (e && e.status ? ' [' + e.status + ']' : ''))); }, false, { dataType: 'text' });
         }).then(function (txt) {
+            if (seq !== loadSeq) return { channels: S.channels, epg: S.epgUrl, stale: true };
             var p = C.parseM3U(String(txt));
             if (!p.channels.length) throw new Error('В плейлисте нет каналов');
             S.raw = p.channels; applyFilters();
             S.epgUrl = p.epg; S.plUpdated = Date.now(); S.plError = '';
             return p;
-        }).catch(function (e) { S.plError = String(e && e.message || e); throw e; });
+        }).catch(function (e) { if (seq === loadSeq) S.plError = String(e && e.message || e); throw e; });
     }
 
     // ---------- EPG ----------
@@ -337,7 +340,7 @@
             Lampa.Select.show({
                 title: esc(ch.name + ' · ' + d),
                 items: by[d].map(function (p) { return { title: esc(hm(p[0]) + '  ' + p[2]), p: p }; }),
-                onSelect: function (a) { playArchive(ch, list, list.indexOf(a.p), chList); },
+                onSelect: function (a) { back(); playArchive(ch, list, list.indexOf(a.p), chList); },
                 onBack: function () { setTimeout(pickDay, 0); }
             });
         }
@@ -735,7 +738,7 @@
             Lampa.Select.show({
                 title: esc(ch.name), items: items, onBack: back,
                 onSelect: function (a) {
-                    if (a.act === 'play') playLive(ch, chans);
+                    if (a.act === 'play') { back(); playLive(ch, chans); }
                     else if (a.act === 'arch') archiveMenu(ch, back, chans);
                     else {
                         toggleFav(ch);

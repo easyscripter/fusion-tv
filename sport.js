@@ -263,7 +263,7 @@
                     });
                 }
                 if (!items.length) { Lampa.Noty.show('В плейлисте нет подходящих каналов'); return back(); }
-                Lampa.Select.show({ title: esc(title), items: items, onBack: back, onSelect: function (a) { I.watch(a.ch, a.prog); } });
+                Lampa.Select.show({ title: esc(title), items: items, onBack: back, onSelect: function (a) { back(); I.watch(a.ch, a.prog); } });
             }, function (e) { Lampa.Noty.show(esc('Плейлист: ' + (e && e.message || 'не загрузился'))); back(); });
         }
 
@@ -646,7 +646,7 @@
                 });
             }
             if (!items.length) { Lampa.Noty.show('В плейлисте нет подходящих каналов'); return back(); }
-            Lampa.Select.show({ title: esc(title), items: items, onBack: back, onSelect: function (a) { I.watch(a.ch, a.prog); } });
+            Lampa.Select.show({ title: esc(title), items: items, onBack: back, onSelect: function (a) { back(); I.watch(a.ch, a.prog); } });
         }, function (e) { Lampa.Noty.show(esc('Плейлист: ' + (e && e.message || 'не загрузился'))); back(); });
     }
 
@@ -663,7 +663,7 @@
             // back: 1 и fwd: 1 нужны из-за разницы часовых поясов (например, матчи НХЛ/НБА в 03:00–06:00 МСК лежат в вчерашней дате ESPN)
             return SC.loadLeagues(DEPS, lgIds, { back: 1, fwd: 1 }).then(function (r) {
                 var list = (r && r.events || []).filter(function (e) {
-                    return e && SC.isFav(e, cfg.teams) && (SC.dayStart(e.start) === today || (e.tour && e.state === 'in'));
+                    return e && SC.isFav(e, cfg.teams) && (SC.dayStart(e.start) === today || e.state === 'in');
                 });
                 list.sort(function (a, b) {
                     return (b.state === 'in') - (a.state === 'in') || (a.state === 'post') - (b.state === 'post') || a.start - b.start;

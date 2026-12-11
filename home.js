@@ -28,6 +28,7 @@
         '.iptvh-sport__tour{font-size:1.05em;font-weight:600;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}';
 
     var inited = false;
+    var MAX_HOME = 40;
     var sportRow = null;
     var favRow = null;
     var recentRow = null;
@@ -209,8 +210,8 @@
                         ],
                         onBack: back,
                         onSelect: function (a) {
-                            if (a.act === 'where' && curSport.whereMenu) curSport.whereMenu(ev);
-                            else if (a.act === 'open' && curSport.openSport) curSport.openSport();
+                            if (a.act === 'where' && curSport.whereMenu) { back(); curSport.whereMenu(ev); }
+                            else if (a.act === 'open' && curSport.openSport) { back(); curSport.openSport(); }
                         }
                     });
                 });
@@ -247,7 +248,7 @@
                 }
                 Promise.resolve(p).then(function (events) {
                     if (!events || !events.length) return done({ results: [] });
-                    var items = events.map(function (ev) {
+                    var items = events.slice(0, MAX_HOME).map(function (ev) {
                         return {
                             name: ev.name || '',
                             title: ev.name || '',
@@ -296,7 +297,7 @@
                 Promise.resolve(p).then(function () {
                     var list = kind === 'fav' ? api.favChannels() : api.recentChannels();
                     if (!list || !list.length) return done({ results: [] });
-                    var items = list.map(function (ch) {
+                    var items = list.slice(0, MAX_HOME).map(function (ch) {
                         return {
                             name: ch.name,
                             title: ch.name,
