@@ -2297,7 +2297,7 @@ var qrcode = function() {
     return qrcode;
 }));
 return qrcode; })();
-window.IptvChangelog = "# Что нового в FusionTV\n\nНовую версию добавляйте сверху: `## номер` и пункты списком через `- `.\nНомер верхнего раздела становится версией плагина. После правки запустите `./build.sh`.\n\n## 0.9\n- Каналы на главной странице Lampa: отдельные строки «FusionTV — Избранное» и «FusionTV — Недавние» с широкоформатными карточками, логотипом, текущей передачей и прогресс-баром из EPG\n- Строка «Играют сейчас» на главной: матчи любимых команд из Спорт-центра, идущие в прямом эфире, с живым счётом и переходом к трансляции\n- Запуск канала сразу по нажатию с главной; долгое нажатие открывает меню действий\n- Раздел «На главной» в настройках FusionTV: включение/выключение, выбор источника, показ «Играют сейчас» и позиция (вверху или внизу главной)\n\n## 0.8\n- Анонимная статистика использования через Яндекс Метрику; выключается в «О плагине» переключателем «Анонимная статистика»\n\n## 0.7\n- Группа в Telegram @fusion_iptv_plugin: вопросы и новости\n- При первом запуске подсказки: как добавить плейлист по QR-коду или ссылкой и где что находится\n- Окно «Что нового» показывается один раз после обновления, открыть его снова можно в «О плагине»\n\n## 0.6\n- «Диагностика» в разделе «О плагине»: показывает, почему что-то не загружается\n\n## 0.4\n- Лампа больше не падает при загрузке телепрограммы на ТВ и планшетах\n\n## 0.3\n- Спорт-центр: матчи, таблицы и поиск канала с трансляцией\n";
+window.IptvChangelog = "# Что нового в FusionTV\n\nНовую версию добавляйте сверху: `## номер` и пункты списком через `- `.\nНомер верхнего раздела становится версией плагина. После правки запустите `./build.sh`.\n\n## 0.9\n- Каналы на главной странице Lampa: отдельные строки «FusionTV — Избранное» и «FusionTV — Недавние» с широкоформатными карточками, логотипом, текущей передачей и прогресс-баром из EPG\n- Строка «Сегодня играют» на главной: сегодняшние матчи любимых команд из Спорт-центра с временем начала, живым счётом и переходом к трансляции\n- Запуск канала сразу по нажатию с главной; долгое нажатие открывает меню действий\n- Раздел «На главной» в настройках FusionTV: включение/выключение, выбор источника, показ «Сегодня играют» и позиция (вверху или внизу главной)\n\n## 0.8\n- Анонимная статистика использования через Яндекс Метрику; выключается в «О плагине» переключателем «Анонимная статистика»\n\n## 0.7\n- Группа в Telegram @fusion_iptv_plugin: вопросы и новости\n- При первом запуске подсказки: как добавить плейлист по QR-коду или ссылкой и где что находится\n- Окно «Что нового» показывается один раз после обновления, открыть его снова можно в «О плагине»\n\n## 0.6\n- «Диагностика» в разделе «О плагине»: показывает, почему что-то не загружается\n\n## 0.4\n- Лампа больше не падает при загрузке телепрограммы на ТВ и планшетах\n\n## 0.3\n- Спорт-центр: матчи, таблицы и поиск канала с трансляцией\n";
 // Ядро IPTV-плагина без привязки к Лампе: парсер M3U, ссылки архива, потоковый разбор XMLTV.
 // Работает и в браузере (window.IptvCore), и в node (module.exports).
 (function (root) {
@@ -4331,18 +4331,23 @@ window.IptvPlayer = (function () {
         }, function (e) { Lampa.Noty.show(esc('Плейлист: ' + (e && e.message || 'не загрузился'))); back(); });
     }
 
-    // Мост для главной страницы Lampa: живые матчи любимых команд из Спорт-центра
+    // Мост для главной страницы Lampa: сегодняшние матчи любимых команд из Спорт-центра
     window.FusionSport = {
         hasFavTeams: function () { return getCfg().teams.length > 0; },
-        liveFavEvents: function () {
+        todayFavEvents: function () {
             var cfg = getCfg();
             if (!cfg.teams.length) return Promise.resolve([]);
             var lgIds = [];
             cfg.teams.forEach(function (t) { if (t && t.lg && lgIds.indexOf(t.lg) < 0) lgIds.push(t.lg); });
             if (!lgIds.length) return Promise.resolve([]);
+            var today = SC.dayStart(now());
             return SC.loadLeagues(DEPS, lgIds, { back: 0, fwd: 0 }).then(function (r) {
-                var list = (r && r.events || []).filter(function (e) { return e && e.state === 'in' && SC.isFav(e, cfg.teams); });
-                list.sort(function (a, b) { return a.start - b.start; });
+                var list = (r && r.events || []).filter(function (e) {
+                    return e && SC.isFav(e, cfg.teams) && (SC.dayStart(e.start) === today || (e.tour && e.state === 'in'));
+                });
+                list.sort(function (a, b) {
+                    return (b.state === 'in') - (a.state === 'in') || (a.state === 'post') - (b.state === 'post') || a.start - b.start;
+                });
                 return list;
             });
         },
@@ -5292,7 +5297,7 @@ window.IptvPlayer = (function () {
             ['home', 'На главной', function (c) {
                 P(c, { name: K.home, type: 'trigger', default: true }, { name: 'Показывать на главной', description: 'Строки избранных и недавних каналов на главной странице Lampa' }, { onChange: notifyHome });
                 P(c, { name: K.homeSource, type: 'select', values: { 'both': 'Избранное и недавние', 'fav': 'Только избранное', 'recent': 'Только недавние' }, default: 'both' }, { name: 'Какие каналы' }, { onChange: notifyHome });
-                P(c, { name: K.homeSport, type: 'trigger', default: true }, { name: 'Играют сейчас (Спорт)', description: 'Матчи любимых команд из Спорт-центра, идущие в прямом эфире' }, { onChange: notifyHome });
+                P(c, { name: K.homeSport, type: 'trigger', default: true }, { name: 'Сегодня играют (Спорт)', description: 'Матчи любимых команд из Спорт-центра на сегодня' }, { onChange: notifyHome });
                 P(c, { name: K.homePos, type: 'select', values: { 'top': 'Вверху главной', 'bottom': 'Внизу главной' }, default: 'top' }, { name: 'Позиция на главной' }, { onChange: notifyHome });
             }],
             ['clear', 'Очистка', function (c) {
@@ -5400,6 +5405,7 @@ window.IptvPlayer = (function () {
         '.iptvh-sport__top{display:flex;justify-content:space-between;align-items:center;gap:.5em;font-size:.82em}' +
         '.iptvh-sport__lg{opacity:.78;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
         '.iptvh-sport__live{color:#ef4444;font-weight:700;white-space:nowrap;flex-shrink:0}' +
+        '.iptvh-sport__st{opacity:.82;font-weight:600;white-space:nowrap;flex-shrink:0}' +
         '.iptvh-sport__body{display:flex;flex-direction:column;gap:.45em;margin:auto 0}' +
         '.iptvh-sport__tm{display:flex;align-items:center;gap:.55em}' +
         '.iptvh-sport__tm img{width:1.65em;height:1.65em;object-fit:contain;flex-shrink:0;display:block}' +
@@ -5512,6 +5518,10 @@ window.IptvPlayer = (function () {
         return card;
     }
 
+    function two(n) { return (n < 10 ? '0' : '') + n; }
+    function hm(t) { var d = new Date(t * 1000); return two(d.getHours()) + ':' + two(d.getMinutes()); }
+    function dm(t) { var d = new Date(t * 1000); return two(d.getDate()) + '.' + two(d.getMonth() + 1); }
+
     function buildSportCard(ev) {
         var el = null;
         var card = {
@@ -5525,8 +5535,14 @@ window.IptvPlayer = (function () {
                 var top = $('<div class="iptvh-sport__top"></div>');
                 var lgName = sportApi && sportApi.leagueName ? sportApi.leagueName(ev.lg) : '';
                 top.append($('<div class="iptvh-sport__lg"></div>').text(lgName));
-                var liveText = '● LIVE' + (ev.status && !/^live$/i.test(ev.status) ? ' · ' + ev.status : '');
-                top.append($('<div class="iptvh-sport__live"></div>').text(liveText));
+                if (ev.state === 'in') {
+                    var liveText = '● LIVE' + (ev.status && !/^live$/i.test(ev.status) ? ' · ' + ev.status : '');
+                    top.append($('<div class="iptvh-sport__live"></div>').text(liveText));
+                } else {
+                    var timeStr = ev.start ? (ev.tour && ev.end ? dm(ev.start) : hm(ev.start)) : '';
+                    var stText = timeStr + (ev.status ? (timeStr ? ' · ' : '') + ev.status : '');
+                    top.append($('<div class="iptvh-sport__st"></div>').text(stText));
+                }
                 inner.append(top);
 
                 var body = $('<div class="iptvh-sport__body"></div>');
@@ -5542,7 +5558,8 @@ window.IptvPlayer = (function () {
                         }
                         var star = sportApi && sportApi.isFavTeam && sportApi.isFavTeam(ev.lg, t);
                         row.append($('<div class="iptvh-sport__tn"></div>').text((star ? '★ ' : '') + (t.name || '')));
-                        row.append($('<div class="iptvh-sport__sc"></div>').text(t.score !== undefined && t.score !== null ? String(t.score) : ''));
+                        var sc = ev.state === 'pre' ? '' : (t.score !== undefined && t.score !== null ? String(t.score) : '');
+                        row.append($('<div class="iptvh-sport__sc"></div>').text(sc));
                         body.append(row);
                     });
                 }
@@ -5610,7 +5627,7 @@ window.IptvPlayer = (function () {
                 if (!sportApi || !sportApi.hasFavTeams || !sportApi.hasFavTeams()) return done({ results: [] });
                 var p;
                 try {
-                    p = sportApi.liveFavEvents();
+                    p = sportApi.todayFavEvents();
                 } catch (e) {
                     return done({ results: [] });
                 }
@@ -5716,11 +5733,11 @@ window.IptvPlayer = (function () {
         }
 
         sportRow = {
-            name: 'fusion_tv_sport_live',
-            title: 'Играют сейчас',
+            name: 'fusion_tv_sport_today',
+            title: 'Сегодня играют',
             index: 0,
             screen: ['main'],
-            call: makeSportCall('Играют сейчас')
+            call: makeSportCall('Сегодня играют')
         };
         favRow = {
             name: 'fusion_tv_fav',

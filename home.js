@@ -19,6 +19,7 @@
         '.iptvh-sport__top{display:flex;justify-content:space-between;align-items:center;gap:.5em;font-size:.82em}' +
         '.iptvh-sport__lg{opacity:.78;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
         '.iptvh-sport__live{color:#ef4444;font-weight:700;white-space:nowrap;flex-shrink:0}' +
+        '.iptvh-sport__st{opacity:.82;font-weight:600;white-space:nowrap;flex-shrink:0}' +
         '.iptvh-sport__body{display:flex;flex-direction:column;gap:.45em;margin:auto 0}' +
         '.iptvh-sport__tm{display:flex;align-items:center;gap:.55em}' +
         '.iptvh-sport__tm img{width:1.65em;height:1.65em;object-fit:contain;flex-shrink:0;display:block}' +
@@ -131,6 +132,10 @@
         return card;
     }
 
+    function two(n) { return (n < 10 ? '0' : '') + n; }
+    function hm(t) { var d = new Date(t * 1000); return two(d.getHours()) + ':' + two(d.getMinutes()); }
+    function dm(t) { var d = new Date(t * 1000); return two(d.getDate()) + '.' + two(d.getMonth() + 1); }
+
     function buildSportCard(ev) {
         var el = null;
         var card = {
@@ -144,8 +149,14 @@
                 var top = $('<div class="iptvh-sport__top"></div>');
                 var lgName = sportApi && sportApi.leagueName ? sportApi.leagueName(ev.lg) : '';
                 top.append($('<div class="iptvh-sport__lg"></div>').text(lgName));
-                var liveText = '● LIVE' + (ev.status && !/^live$/i.test(ev.status) ? ' · ' + ev.status : '');
-                top.append($('<div class="iptvh-sport__live"></div>').text(liveText));
+                if (ev.state === 'in') {
+                    var liveText = '● LIVE' + (ev.status && !/^live$/i.test(ev.status) ? ' · ' + ev.status : '');
+                    top.append($('<div class="iptvh-sport__live"></div>').text(liveText));
+                } else {
+                    var timeStr = ev.start ? (ev.tour && ev.end ? dm(ev.start) : hm(ev.start)) : '';
+                    var stText = timeStr + (ev.status ? (timeStr ? ' · ' : '') + ev.status : '');
+                    top.append($('<div class="iptvh-sport__st"></div>').text(stText));
+                }
                 inner.append(top);
 
                 var body = $('<div class="iptvh-sport__body"></div>');
@@ -161,7 +172,8 @@
                         }
                         var star = sportApi && sportApi.isFavTeam && sportApi.isFavTeam(ev.lg, t);
                         row.append($('<div class="iptvh-sport__tn"></div>').text((star ? '★ ' : '') + (t.name || '')));
-                        row.append($('<div class="iptvh-sport__sc"></div>').text(t.score !== undefined && t.score !== null ? String(t.score) : ''));
+                        var sc = ev.state === 'pre' ? '' : (t.score !== undefined && t.score !== null ? String(t.score) : '');
+                        row.append($('<div class="iptvh-sport__sc"></div>').text(sc));
                         body.append(row);
                     });
                 }
@@ -229,7 +241,7 @@
                 if (!sportApi || !sportApi.hasFavTeams || !sportApi.hasFavTeams()) return done({ results: [] });
                 var p;
                 try {
-                    p = sportApi.liveFavEvents();
+                    p = sportApi.todayFavEvents();
                 } catch (e) {
                     return done({ results: [] });
                 }
@@ -335,11 +347,11 @@
         }
 
         sportRow = {
-            name: 'fusion_tv_sport_live',
-            title: 'Играют сейчас',
+            name: 'fusion_tv_sport_today',
+            title: 'Сегодня играют',
             index: 0,
             screen: ['main'],
-            call: makeSportCall('Играют сейчас')
+            call: makeSportCall('Сегодня играют')
         };
         favRow = {
             name: 'fusion_tv_fav',

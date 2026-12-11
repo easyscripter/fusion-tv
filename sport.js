@@ -650,18 +650,23 @@
         }, function (e) { Lampa.Noty.show(esc('Плейлист: ' + (e && e.message || 'не загрузился'))); back(); });
     }
 
-    // Мост для главной страницы Lampa: живые матчи любимых команд из Спорт-центра
+    // Мост для главной страницы Lampa: сегодняшние матчи любимых команд из Спорт-центра
     window.FusionSport = {
         hasFavTeams: function () { return getCfg().teams.length > 0; },
-        liveFavEvents: function () {
+        todayFavEvents: function () {
             var cfg = getCfg();
             if (!cfg.teams.length) return Promise.resolve([]);
             var lgIds = [];
             cfg.teams.forEach(function (t) { if (t && t.lg && lgIds.indexOf(t.lg) < 0) lgIds.push(t.lg); });
             if (!lgIds.length) return Promise.resolve([]);
+            var today = SC.dayStart(now());
             return SC.loadLeagues(DEPS, lgIds, { back: 0, fwd: 0 }).then(function (r) {
-                var list = (r && r.events || []).filter(function (e) { return e && e.state === 'in' && SC.isFav(e, cfg.teams); });
-                list.sort(function (a, b) { return a.start - b.start; });
+                var list = (r && r.events || []).filter(function (e) {
+                    return e && SC.isFav(e, cfg.teams) && (SC.dayStart(e.start) === today || (e.tour && e.state === 'in'));
+                });
+                list.sort(function (a, b) {
+                    return (b.state === 'in') - (a.state === 'in') || (a.state === 'post') - (b.state === 'post') || a.start - b.start;
+                });
                 return list;
             });
         },

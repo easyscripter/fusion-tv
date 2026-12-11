@@ -927,7 +927,7 @@
             ['home', 'На главной', function (c) {
                 P(c, { name: K.home, type: 'trigger', default: true }, { name: 'Показывать на главной', description: 'Строки избранных и недавних каналов на главной странице Lampa' }, { onChange: notifyHome });
                 P(c, { name: K.homeSource, type: 'select', values: { 'both': 'Избранное и недавние', 'fav': 'Только избранное', 'recent': 'Только недавние' }, default: 'both' }, { name: 'Какие каналы' }, { onChange: notifyHome });
-                P(c, { name: K.homeSport, type: 'trigger', default: true }, { name: 'Играют сейчас (Спорт)', description: 'Матчи любимых команд из Спорт-центра, идущие в прямом эфире' }, { onChange: notifyHome });
+                P(c, { name: K.homeSport, type: 'trigger', default: true }, { name: 'Сегодня играют (Спорт)', description: 'Матчи любимых команд из Спорт-центра на сегодня' }, { onChange: notifyHome });
                 P(c, { name: K.homePos, type: 'select', values: { 'top': 'Вверху главной', 'bottom': 'Внизу главной' }, default: 'top' }, { name: 'Позиция на главной' }, { onChange: notifyHome });
             }],
             ['clear', 'Очистка', function (c) {

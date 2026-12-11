@@ -237,7 +237,7 @@ function loadHome(opts) {
         }
     });
     assert.strictEqual(rows.length, 3, 'Должны зарегистрироваться 3 строки (спорт + избранное + недавние)');
-    assert.strictEqual(rows[0].name, 'fusion_tv_sport_live');
+    assert.strictEqual(rows[0].name, 'fusion_tv_sport_today');
     assert.strictEqual(rows[1].name, 'fusion_tv_fav');
     assert.strictEqual(rows[2].name, 'fusion_tv_recent');
     assert.deepStrictEqual(Array.from(rows[0].screen), ['main']);
@@ -640,12 +640,12 @@ async function testPlaylistReloadWithoutPlugin() {
     assert.strictEqual(api.channels()[0].name, 'Новый канал');
 }
 
-// 8. Строка «Играют сейчас» (живые матчи любимых команд из Спорт-центра)
-async function testSportLiveRow() {
+// 8. Строка «Сегодня играют» (сегодняшние матчи любимых команд из Спорт-центра)
+async function testSportTodayRow() {
     let cfg = { enabled: true, source: 'both', position: 'top', sportLive: true };
     let hasFav = false;
-    let liveEvents = [];
-    let liveCalls = 0;
+    let todayEvents = [];
+    let todayCalls = 0;
     let whereOpened = [];
     let sportOpened = 0;
 
@@ -658,7 +658,7 @@ async function testSportLiveRow() {
         },
         fusionSport: {
             hasFavTeams: () => hasFav,
-            liveFavEvents: () => { liveCalls++; return Promise.resolve(liveEvents); },
+            todayFavEvents: () => { todayCalls++; return Promise.resolve(todayEvents); },
             isFavTeam: (lg, t) => t && t.id === 't1',
             leagueName: () => 'КХЛ',
             whereMenu: (ev) => { whereOpened.push(ev.id); },
@@ -666,50 +666,72 @@ async function testSportLiveRow() {
         }
     });
 
-    const sportRowObj = rows.find((x) => x.name === 'fusion_tv_sport_live');
+    const sportRowObj = rows.find((x) => x.name === 'fusion_tv_sport_today');
     const callRow = (row) => new Promise((res) => row.call({}, 'main')(res));
 
     // Нет любимых команд -> пусто, без сетевого запроса
     let r = await callRow(sportRowObj);
     assert.strictEqual(r.results.length, 0);
-    assert.strictEqual(liveCalls, 0);
+    assert.strictEqual(todayCalls, 0);
 
     // Выключено в настройках -> пусто
     hasFav = true;
     cfg = { enabled: true, source: 'both', position: 'top', sportLive: false };
     r = await callRow(sportRowObj);
     assert.strictEqual(r.results.length, 0);
-    assert.strictEqual(liveCalls, 0);
+    assert.strictEqual(todayCalls, 0);
 
-    // Включено и есть живой матч любимой команды -> рендерится карточка с счётом и LIVE
+    // Включено и есть сегодняшние матчи любимой команды (идущий + предстоящий)
     cfg = { enabled: true, source: 'both', position: 'top', sportLive: true };
-    liveEvents = [{
-        id: 'ev1',
-        lg: 'khl',
-        name: 'СКА — ЦСКА',
-        state: 'in',
-        status: '2-й период',
-        start: 1700000000,
-        home: { id: 't1', name: 'СКА', logo: 'https://img/ska.png', score: '2' },
-        away: { id: 't2', name: 'ЦСКА', logo: 'https://img/cska.png', score: '1' },
-        tv: ['КХЛ ТВ'],
-        venue: ''
-    }];
+    todayEvents = [
+        {
+            id: 'ev1',
+            lg: 'khl',
+            name: 'СКА — ЦСКА',
+            state: 'in',
+            status: '2-й период',
+            start: 1700000000,
+            home: { id: 't1', name: 'СКА', logo: 'https://img/ska.png', score: '2' },
+            away: { id: 't2', name: 'ЦСКА', logo: 'https://img/cska.png', score: '1' },
+            tv: ['КХЛ ТВ'],
+            venue: ''
+        },
+        {
+            id: 'ev2',
+            lg: 'khl',
+            name: 'СКА — Динамо',
+            state: 'pre',
+            status: '',
+            start: 1700010000,
+            home: { id: 't1', name: 'СКА', logo: '', score: '0' },
+            away: { id: 't3', name: 'Динамо', logo: '', score: '0' },
+            tv: [],
+            venue: ''
+        }
+    ];
     r = await callRow(sportRowObj);
-    assert.strictEqual(r.title, 'Играют сейчас');
-    assert.strictEqual(r.results.length, 1);
-    assert.strictEqual(r.params.items.view, 1);
+    assert.strictEqual(r.title, 'Сегодня играют');
+    assert.strictEqual(r.results.length, 2);
+    assert.strictEqual(r.params.items.view, 2);
     assert.strictEqual(r.params.createInstance, undefined);
-    const card = r.results[0].params.createInstance(r.results[0]);
-    assert.strictEqual(typeof card.use, 'function');
-    assert.strictEqual(typeof card.visible, 'function');
-    const el = card.render();
-    assert.ok(el.hasClass('iptvh-sport'));
-    assert.strictEqual(el.find('.iptvh-sport__lg').text(), 'КХЛ');
-    assert.ok(el.find('.iptvh-sport__live').text().indexOf('LIVE') >= 0);
-    assert.strictEqual(el.find('.iptvh-card__name').text(), 'СКА — ЦСКА');
-    el.trigger('hover:enter');
+    const cardLive = r.results[0].params.createInstance(r.results[0]);
+    assert.strictEqual(typeof cardLive.use, 'function');
+    assert.strictEqual(typeof cardLive.visible, 'function');
+    const elLive = cardLive.render();
+    assert.ok(elLive.hasClass('iptvh-sport'));
+    assert.strictEqual(elLive.find('.iptvh-sport__lg').text(), 'КХЛ');
+    assert.ok(elLive.find('.iptvh-sport__live').text().indexOf('LIVE') >= 0);
+    assert.strictEqual(elLive.find('.iptvh-card__name').text(), 'СКА — ЦСКА');
+    elLive.trigger('hover:enter');
     assert.deepStrictEqual(whereOpened, ['ev1']);
+
+    // Предстоящий матч: время вместо LIVE и без счёта
+    const cardPre = r.results[1].params.createInstance(r.results[1]);
+    const elPre = cardPre.render();
+    assert.strictEqual(elPre.find('.iptvh-sport__live').length, 0);
+    assert.strictEqual(elPre.find('.iptvh-sport__st').length, 1);
+    assert.strictEqual(elPre.find('.iptvh-sport__sc').text(), '');
+
     r.onMore();
     assert.strictEqual(sportOpened, 1);
 }
@@ -719,7 +741,7 @@ Promise.resolve()
     .then(testUiBridge)
     .then(testAdultFilterWithoutPlugin)
     .then(testPlaylistReloadWithoutPlugin)
-    .then(testSportLiveRow)
+    .then(testSportTodayRow)
     .then(() => {
         console.log('home ok');
     }).catch((err) => {
