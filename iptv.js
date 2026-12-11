@@ -4480,12 +4480,18 @@ window.IptvPlayer = (function () {
     // настройки применяются сразу, без перезагрузки Лампы: экран плагина (если открыт) перестраивается через S.refresh,
     // а если экрана нет, при следующем открытии всё загрузится заново
     var applyTimer = null, applyReload = false;
+    function applyOffscreen(rl) {
+        S.dirty = true;
+        if (rl) { S.raw = []; S.channels = []; readyP = null; }
+        else applyFilters();
+    }
     function applySettings(reload) {
         applyReload = applyReload || !!reload;
         clearTimeout(applyTimer);
+        if (!S.refresh) { var rl0 = applyReload; applyReload = false; return applyOffscreen(rl0); }
         applyTimer = setTimeout(function () {
             var rl = applyReload; applyReload = false;
-            if (!S.refresh) { S.dirty = true; return; }
+            if (!S.refresh) return applyOffscreen(rl);
             S.dirty = false;
             if (!rl) { applyFilters(); return S.refresh(); }
             Lampa.Noty.show('Плейлист: загрузка...');

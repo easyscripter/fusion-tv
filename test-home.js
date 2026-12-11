@@ -461,9 +461,174 @@ async function testUiBridge() {
     assert.strictEqual(api.isFav(ch1), false);
 }
 
+// 6. Фильтрация 18+ при смене iptv_lite_adult без открытия экрана плагина
+async function testAdultFilterWithoutPlugin() {
+    const $ = makeJq();
+    const store = { iptv_lite_url: 'https://example.com/list1.m3u8' };
+    const settingsParams = [];
+    const m3u = [
+        '#EXTM3U',
+        '#EXTINF:-1 tvg-id="c1" group-title="Общие",Первый канал',
+        'http://stream/1',
+        '#EXTINF:-1 tvg-id="c2" group-title="18+",Ночной',
+        'http://stream/2'
+    ].join('\n');
+
+    const core = require('./core.js');
+    const ctx = {
+        window: {},
+        document: { currentScript: { src: 'https://example.com/iptv.js' } },
+        $: $,
+        IptvCore: core,
+        IptvQR: () => ({ addData() { }, make() { }, createSvgTag() { return '<svg/>'; } }),
+        IptvChangelog: '## 1.0\n- test\n',
+        IptvPlayer: { open() { } },
+        Image: function () { },
+        Promise: Promise,
+        Date: Date,
+        Math: Math,
+        Array: Array,
+        Object: Object,
+        String: String,
+        RegExp: RegExp,
+        Error: Error,
+        setTimeout: setTimeout,
+        clearTimeout: clearTimeout,
+        appready: true,
+        Lampa: {
+            Storage: {
+                get(k, def) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : def; },
+                set(k, v) { store[k] = v; }
+            },
+            SettingsApi: {
+                addComponent() { },
+                addParam(p) { settingsParams.push(p); }
+            },
+            Settings: { listener: { follow() { } }, update() { }, create() { } },
+            Component: { add() { } },
+            Listener: { follow() { } },
+            Activity: { push() { } },
+            Controller: { enabled: () => ({ name: 'content' }), toggle() { } },
+            Noty: { show() { } },
+            Select: { show() { } },
+            Reguest: function () {
+                this.native = function (url, ok) { ok(m3u); };
+            }
+        }
+    };
+    ctx.window = ctx;
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'ui.js'), 'utf8'), ctx);
+    const api = ctx.FusionIptv;
+
+    await api.ready();
+    const [ch1, ch2] = api.channels();
+    api.toggleFav(ch1);
+    api.toggleFav(ch2);
+    store.iptv_lite_hist = ['c1', 'c2'];
+    assert.strictEqual(api.channels().length, 2);
+    assert.strictEqual(api.favChannels().length, 2);
+    assert.strictEqual(api.recentChannels().length, 2);
+
+    const adultParam = settingsParams.find((p) => p.param && p.param.name === 'iptv_lite_adult');
+    assert.ok(adultParam && typeof adultParam.onChange === 'function', 'Настройка iptv_lite_adult должна иметь onChange');
+
+    store.iptv_lite_adult = 'true';
+    adultParam.onChange();
+    assert.strictEqual(api.channels().length, 1, 'После включения скрытия 18+ канал 18+ должен исчезнуть из channels()');
+    assert.strictEqual(api.favChannels().length, 1, 'После включения скрытия 18+ канал 18+ должен исчезнуть из favChannels()');
+    assert.strictEqual(api.favChannels()[0].id, 'c1');
+    assert.strictEqual(api.recentChannels().length, 1, 'После включения скрытия 18+ канал 18+ должен исчезнуть из recentChannels()');
+
+    store.iptv_lite_adult = 'false';
+    adultParam.onChange();
+    assert.strictEqual(api.channels().length, 2, 'После выключения скрытия 18+ канал 18+ должен вернуться в channels()');
+    assert.strictEqual(api.favChannels().length, 2);
+    assert.strictEqual(api.recentChannels().length, 2);
+}
+
+// 7. Перезагрузка плейлиста при смене iptv_lite_url без открытия экрана плагина
+async function testPlaylistReloadWithoutPlugin() {
+    const $ = makeJq();
+    const store = { iptv_lite_url: 'https://example.com/list1.m3u8' };
+    const settingsParams = [];
+    const requestedUrls = [];
+    const playlists = {
+        'https://example.com/list1.m3u8': '#EXTM3U\n#EXTINF:-1 tvg-id="c1" group-title="Общие",Старый канал\nhttp://stream/1',
+        'https://example.com/list2.m3u8': '#EXTM3U\n#EXTINF:-1 tvg-id="c9" group-title="Общие",Новый канал\nhttp://stream/9'
+    };
+
+    const core = require('./core.js');
+    const ctx = {
+        window: {},
+        document: { currentScript: { src: 'https://example.com/iptv.js' } },
+        $: $,
+        IptvCore: core,
+        IptvQR: () => ({ addData() { }, make() { }, createSvgTag() { return '<svg/>'; } }),
+        IptvChangelog: '## 1.0\n- test\n',
+        IptvPlayer: { open() { } },
+        Image: function () { },
+        Promise: Promise,
+        Date: Date,
+        Math: Math,
+        Array: Array,
+        Object: Object,
+        String: String,
+        RegExp: RegExp,
+        Error: Error,
+        setTimeout: setTimeout,
+        clearTimeout: clearTimeout,
+        appready: true,
+        Lampa: {
+            Storage: {
+                get(k, def) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : def; },
+                set(k, v) { store[k] = v; }
+            },
+            SettingsApi: {
+                addComponent() { },
+                addParam(p) { settingsParams.push(p); }
+            },
+            Settings: { listener: { follow() { } }, update() { }, create() { } },
+            Component: { add() { } },
+            Listener: { follow() { } },
+            Activity: { push() { } },
+            Controller: { enabled: () => ({ name: 'content' }), toggle() { } },
+            Noty: { show() { } },
+            Select: { show() { } },
+            Reguest: function () {
+                this.native = function (url, ok, err) {
+                    requestedUrls.push(url);
+                    if (playlists[url]) return ok(playlists[url]);
+                    err({ status: 404 });
+                };
+            }
+        }
+    };
+    ctx.window = ctx;
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'ui.js'), 'utf8'), ctx);
+    const api = ctx.FusionIptv;
+
+    await api.ready();
+    assert.deepStrictEqual(requestedUrls, ['https://example.com/list1.m3u8']);
+    assert.strictEqual(api.channels()[0].id, 'c1');
+
+    const urlParam = settingsParams.find((p) => p.param && p.param.name === 'iptv_lite_url');
+    assert.ok(urlParam && typeof urlParam.onChange === 'function', 'Настройка iptv_lite_url должна иметь onChange');
+
+    store.iptv_lite_url = 'https://example.com/list2.m3u8';
+    urlParam.onChange();
+
+    await api.ready();
+    assert.deepStrictEqual(requestedUrls, ['https://example.com/list1.m3u8', 'https://example.com/list2.m3u8'], 'ready() должен загрузить новый плейлист после смены iptv_lite_url');
+    assert.strictEqual(api.channels().length, 1);
+    assert.strictEqual(api.channels()[0].id, 'c9');
+    assert.strictEqual(api.channels()[0].name, 'Новый канал');
+}
+
 Promise.resolve()
     .then(testRowCallbacks)
     .then(testUiBridge)
+    .then(testAdultFilterWithoutPlugin)
+    .then(testPlaylistReloadWithoutPlugin)
     .then(() => {
         console.log('home ok');
     }).catch((err) => {
