@@ -73,6 +73,55 @@ assert.strictEqual(C.catchupUrl(byId.c9, tStart, tEnd, tNow), 'http://s/ch/live.
 assert.strictEqual(byId.c10.catchup, null);
 assert.deepStrictEqual(byId.c11.catchup, { type: 'shift', source: '', days: 4 });
 
+// безопасность прототипа, краевые URL (без пути, /root, //cdn, пробелы/одинарные кавычки), flussonic-варианты, xc, none и Infinity
+const edgePl = C.parseM3U([
+    '#EXTM3U catchup="flussonic" catchup-days="5"',
+    '#EXTINF:0 tvg-id="e1" catchup="default" catchup-source="http://s/${constructor}/${__proto__}/${start}.m3u8" catchup-days="3", ProtoSafe',
+    'http://s/live.m3u8',
+    '#EXTINF:0 tvg-id="e2" catchup="default" catchup-source="archive-${start}.m3u8" catchup-days="3", HostOnlyRel',
+    'http://s',
+    '#EXTINF:0 tvg-id="e3" catchup="default" catchup-source="/root/archive.m3u8" catchup-days="3", RootRel',
+    'https://s/a/b/live.m3u8?token=t',
+    '#EXTINF:0 tvg-id="e4" catchup="default" catchup-source="//cdn.s/a.m3u8" catchup-days="3", ProtoRel',
+    'https://s/live.m3u8',
+    "#EXTINF:0 tvg-id='e5' catchup='default' catchup-source=' ?utc=${start} ' catchup-days='3', SpacedSingle",
+    'http://s/live.m3u8?token=t',
+    '#EXTINF:0 tvg-id="e6" catchup="flussonic-ts" catchup-days="3", FsTsHostOnly',
+    'http://s',
+    '#EXTINF:0 tvg-id="e7" catchup="flussonic" catchup-days="3", FsWithTs',
+    'http://s/ch/stream.ts?token=t',
+    '#EXTINF:0 tvg-id="e8" catchup="flussonic" catchup-days="3", FsNoExt',
+    'http://s/ch/live',
+    '#EXTINF:0 tvg-id="e9" catchup="fs" catchup-days="3", FsAlias',
+    'http://s/ch/index.m3u8?token=t',
+    '#EXTINF:0 tvg-id="e10" catchup="xc" catchup-days="3", XcNoLiveNoExt',
+    'http://s:8080/user/pass/9876',
+    '#EXTINF:0 tvg-id="e11" catchup="xc" catchup-days="3", XcFallback',
+    'http://s:8080/custom/stream.m3u8?token=t',
+    '#EXTINF:0 tvg-id="e12" catchup="none", NoneOverridesHead',
+    'http://s/live.m3u8',
+    '#EXTINF:0 tvg-id="e13" timeshift="Infinity", InfDays',
+    'http://s/live.m3u8'
+].join('\n'));
+const eById = Object.fromEntries(edgePl.channels.map(c => [c.id, c]));
+assert.strictEqual(C.catchupUrl(eById.e1, tStart, tEnd, tNow), 'http://s/${constructor}/${__proto__}/' + tStart + '.m3u8');
+assert.strictEqual(C.catchupUrl(eById.e2, tStart, tEnd, tNow), 'http://s/archive-' + tStart + '.m3u8');
+assert.strictEqual(C.catchupUrl(eById.e3, tStart, tEnd, tNow), 'https://s/root/archive.m3u8?token=t');
+assert.strictEqual(C.catchupUrl(eById.e4, tStart, tEnd, tNow), 'https://cdn.s/a.m3u8');
+assert.strictEqual(C.catchupUrl(eById.e5, tStart, tEnd, tNow), 'http://s/live.m3u8?token=t&utc=' + tStart);
+assert.strictEqual(C.catchupUrl(eById.e6, tStart, tEnd, tNow), 'http://s/timeshift_abs-' + tStart + '.ts');
+assert.strictEqual(C.catchupUrl(eById.e7, tStart, tEnd, tNow), 'http://s/ch/timeshift_abs-' + tStart + '.ts?token=t');
+assert.strictEqual(C.catchupUrl(eById.e8, tStart, tEnd, tNow), 'http://s/ch/live/archive-' + tStart + '-3600.m3u8');
+assert.strictEqual(C.catchupUrl(eById.e9, tStart, tEnd, tNow), 'http://s/ch/index-' + tStart + '-3600.m3u8?token=t');
+assert.strictEqual(C.catchupUrl(eById.e10, tStart, tEnd, tNow), 'http://s:8080/timeshift/user/pass/60/2026-12-14:04-30/9876.ts');
+assert.strictEqual(C.catchupUrl(eById.e11, tStart, tEnd, tNow), 'http://s:8080/custom/stream.m3u8?token=t&utc=' + tStart + '&lutc=' + tNow);
+assert.strictEqual(eById.e12.catchup, null);
+assert.strictEqual(eById.e13.catchup, null);
+// #EXTM3U catchup="none" не глушит канал с явным timeshift="7", но отключает каналы без своего архива
+const noneHeadPl = C.parseM3U('#EXTM3U catchup="none"\n#EXTINF:0 tvg-id="n1" timeshift="7", WithTs\nhttp://s/1.m3u8\n#EXTINF:0 tvg-id="n2", Plain\nhttp://s/2.m3u8');
+assert.deepStrictEqual(noneHeadPl.channels[0].catchup, { type: 'shift', source: '', days: 7 });
+assert.strictEqual(noneHeadPl.channels[1].catchup, null);
+
 // --- время XMLTV ---
 assert.strictEqual(C.xmltvTime('20261129123445 +0000'), Date.UTC(2026, 10, 29, 12, 34, 45) / 1000);
 assert.strictEqual(C.xmltvTime('20261129153445 +0300'), C.xmltvTime('20261129123445 +0000'));

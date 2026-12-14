@@ -2301,13 +2301,31 @@ window.IptvChangelog = "# Что нового в FusionTV\n\nНовую верс
 // Ядро IPTV-плагина без привязки к Лампе: парсер M3U, ссылки архива, потоковый разбор XMLTV.
 // Работает и в браузере (window.IptvCore), и в node (module.exports).
 (function (root) {
+    var HAS = Object.prototype.hasOwnProperty;
     var ATTR = /([\w-]+)=(?:"([^"]*)"|'([^']*)'|([^\s,"'>]+))/g;
+    var XML_ATTR = /([\w-]+)=(?:"([^"]*)"|'([^']*)')/g;
 
     function attrs(s) {
-        var o = {}, m;
+        var o = Object.create(null), m;
         ATTR.lastIndex = 0;
         while ((m = ATTR.exec(s))) o[m[1].toLowerCase()] = m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : m[4]);
         return o;
+    }
+
+    function xmlAttrs(s) {
+        var o = Object.create(null), m;
+        XML_ATTR.lastIndex = 0;
+        while ((m = XML_ATTR.exec(s))) o[m[1].toLowerCase()] = m[2] !== undefined ? m[2] : m[3];
+        return o;
+    }
+
+    function parseDays(a) {
+        var n = +a['catchup-days'];
+        if (n > 0 && isFinite(n)) return n;
+        n = +a['tvg-rec'];
+        if (n > 0 && isFinite(n)) return n;
+        n = +a.timeshift;
+        return n > 0 && isFinite(n) ? n : 0;
     }
 
     // "10. Sport/Спорт" -> {order: 10, name: "Sport/Спорт"}
@@ -2322,7 +2340,7 @@ window.IptvChangelog = "# Что нового в FusionTV\n\nНовую верс
         var head = attrs(lines[0]);
         var hType = (head.catchup || head['catchup-type'] || '').toLowerCase();
         var hSrc = head['catchup-source'] || '';
-        var hDays = +head['catchup-days'] || +head['tvg-rec'] || +head.timeshift || 0;
+        var hDays = parseDays(head);
         var out = { epg: (head['url-tvg'] || head['x-tvg-url'] || '').split(',')[0], channels: [] };
         var cur = null;
 
@@ -2332,12 +2350,13 @@ window.IptvChangelog = "# Что нового в FusionTV\n\nНовую верс
             if (l.indexOf('#EXTINF') === 0) {
                 var c = /,([^,"]*)$/.exec(l);
                 var a = attrs(c ? l.slice(0, c.index) : l);
+                var ownType = (a.catchup || a['catchup-type'] || '').toLowerCase();
                 var hasDays = ('catchup-days' in a) || ('tvg-rec' in a) || ('timeshift' in a);
-                var days = hasDays ? (+a['catchup-days'] || +a['tvg-rec'] || +a.timeshift || 0) : hDays;
-                var cType = (a.catchup || a['catchup-type'] || hType || '').toLowerCase();
+                var days = hasDays ? parseDays(a) : hDays;
+                var cType = ownType || (hasDays && hType === 'none' ? '' : hType);
                 var cSrc = ('catchup-source' in a) ? a['catchup-source'] : hSrc;
-                if (!days && !hasDays && (cType || cSrc)) days = 7;
                 if (cType === 'none') days = 0;
+                else if (!days && !hasDays && (cType || cSrc)) days = 7;
                 cur = {
                     id: a['tvg-id'] || '',
                     name: ((c && c[1]) || a['tvg-name'] || '').trim(),
@@ -2374,14 +2393,25 @@ window.IptvChangelog = "# Что нового в FusionTV\n\nНовую верс
 
     function pad2(n) { return (n < 10 ? '0' : '') + n; }
 
+    function splitQuery(url) {
+        var i = url.indexOf('?');
+        return i < 0 ? { base: url, qs: '' } : { base: url.slice(0, i), qs: url.slice(i) };
+    }
+
+    function replaceLastSegment(base, seg) {
+        var proto = base.indexOf('://');
+        var pathStart = proto < 0 ? 0 : base.indexOf('/', proto + 3);
+        if (pathStart < 0) return base + '/' + seg;
+        return base.slice(0, base.lastIndexOf('/') + 1) + seg;
+    }
+
     function joinQuery(url, q) {
         var sep = url.indexOf('?') < 0 ? '?' : '&';
         if (q.charAt(0) === '?' || q.charAt(0) === '&') return url + sep + q.slice(1);
         return url + q;
     }
 
-    function datePart(ts, f) {
-        var d = new Date(ts * 1000);
+    function datePart(d, f) {
         if (f === 'Y') return String(d.getUTCFullYear());
         if (f === 'm') return pad2(d.getUTCMonth() + 1);
         if (f === 'd') return pad2(d.getUTCDate());
@@ -2400,56 +2430,55 @@ window.IptvChangelog = "# Что нового в FusionTV\n\nНовую верс
             timestamp: now, lutc: now, now: now,
             offset: off
         };
+        var db = null, de = null, dn = null;
+        function getDate(w) {
+            if (w === 'e') return de || (de = new Date(end * 1000));
+            if (w === 'n') return dn || (dn = new Date(now * 1000));
+            return db || (db = new Date(start * 1000));
+        }
         return tpl.replace(/\$\{(\([ben]\)[YmdHMS]|\w+)\}|\{(\([ben]\)[YmdHMS]|\w+)\}/g, function (m, a, b) {
             var k = a || b;
-            if (k.charAt(0) === '(') {
-                var w = k.charAt(1);
-                return datePart(w === 'e' ? end : w === 'n' ? now : start, k.charAt(3));
-            }
-            if (k.length === 1 && 'YmdHMS'.indexOf(k) >= 0) return datePart(start, k);
+            if (k.charAt(0) === '(') return datePart(getDate(k.charAt(1)), k.charAt(3));
+            if (k.length === 1 && 'YmdHMS'.indexOf(k) >= 0) return datePart(getDate('b'), k);
             var low = k.toLowerCase();
-            return low in map ? map[low] : m;
+            return HAS.call(map, low) ? map[low] : m;
         });
     }
 
     function resolveRelative(baseUrl, rel) {
+        rel = rel.trim();
         if (/^https?:\/\//i.test(rel)) return rel;
+        if (rel.indexOf('//') === 0) {
+            var sc = /^https?:/i.exec(baseUrl);
+            return (sc ? sc[0] : 'http:') + rel;
+        }
         if (rel.charAt(0) === '?' || rel.charAt(0) === '&') return joinQuery(baseUrl, rel);
-        var qIdx = baseUrl.indexOf('?');
-        var pathPart = qIdx < 0 ? baseUrl : baseUrl.slice(0, qIdx);
-        var qs = qIdx < 0 ? '' : baseUrl.slice(qIdx);
-        var res;
+        var sp = splitQuery(baseUrl), res;
         if (rel.charAt(0) === '/') {
-            var orig = /^https?:\/\/[^/]+/i.exec(pathPart);
+            var orig = /^https?:\/\/[^/]+/i.exec(sp.base);
             res = (orig ? orig[0] : '') + rel;
         } else {
-            res = pathPart.replace(/\/[^/]*$/, '/') + rel;
+            res = replaceLastSegment(sp.base, rel);
         }
-        return qs && res.indexOf('?') < 0 ? res + qs : res;
+        return sp.qs && res.indexOf('?') < 0 ? res + sp.qs : res;
     }
 
     function flussonicUrl(url, start, end, tsOnly) {
-        var dur = Math.max(1, end - start);
-        var qIdx = url.indexOf('?');
-        var base = qIdx < 0 ? url : url.slice(0, qIdx);
-        var qs = qIdx < 0 ? '' : url.slice(qIdx);
+        var dur = Math.max(1, end - start), sp = splitQuery(url), base = sp.base, qs = sp.qs;
         if (tsOnly || /\/mpegts$/i.test(base) || /\.ts$/i.test(base)) {
-            return base.replace(/\/[^/]+$/, '/timeshift_abs-' + start + '.ts') + qs;
+            return replaceLastSegment(base, 'timeshift_abs-' + start + '.ts') + qs;
         }
-        if (/\/(index|mono)\.m3u8$/i.test(base)) {
-            return base.replace(/\/(index|mono)\.m3u8$/i, '/$1-' + start + '-' + dur + '.m3u8') + qs;
-        }
-        if (/\.m3u8$/i.test(base)) {
-            return base.replace(/\/[^/]+\.m3u8$/i, '/archive-' + start + '-' + dur + '.m3u8') + qs;
-        }
+        var m = /\/(index|mono)\.m3u8$/i.exec(base);
+        if (m) return replaceLastSegment(base, m[1] + '-' + start + '-' + dur + '.m3u8') + qs;
+        if (/\.m3u8$/i.test(base)) return replaceLastSegment(base, 'archive-' + start + '-' + dur + '.m3u8') + qs;
         return base.replace(/\/$/, '') + '/archive-' + start + '-' + dur + '.m3u8' + qs;
     }
 
     function xcUrl(url, start, end, now) {
         var m = /^(https?:\/\/[^/]+)(?:\/live)?\/([^/]+)\/([^/]+)\/(\d+)(?:\.(ts|m3u8))?(\?.*)?$/i.exec(url);
         if (!m) return joinQuery(url, '?utc=' + start + '&lutc=' + now);
-        var durMin = Math.max(1, Math.round((end - start) / 60));
-        var stamp = datePart(start, 'Y') + '-' + datePart(start, 'm') + '-' + datePart(start, 'd') + ':' + datePart(start, 'H') + '-' + datePart(start, 'M');
+        var durMin = Math.max(1, Math.round((end - start) / 60)), d = new Date(start * 1000);
+        var stamp = datePart(d, 'Y') + '-' + datePart(d, 'm') + '-' + datePart(d, 'd') + ':' + datePart(d, 'H') + '-' + datePart(d, 'M');
         return m[1] + '/timeshift/' + m[2] + '/' + m[3] + '/' + durMin + '/' + stamp + '/' + m[4] + '.' + (m[5] || 'ts') + (m[6] || '');
     }
 
@@ -2459,23 +2488,12 @@ window.IptvChangelog = "# Что нового в FusionTV\n\nНовую верс
         if (!c) return '';
         now = now || Math.floor(Date.now() / 1000);
         var type = (c.type || '').toLowerCase();
-        var src = c.source ? expandCatchup(c.source, start, end, now) : '';
-        if (type === 'append') {
-            return src ? joinQuery(ch.url, src) : joinQuery(ch.url, '?utc=' + start + '&lutc=' + now);
-        }
-        if (type === 'shift' || type === 'timeshift') {
-            if (src) return resolveRelative(ch.url, src);
-            return joinQuery(ch.url, '?utc=' + start + '&lutc=' + now);
-        }
+        var src = c.source ? expandCatchup(c.source, start, end, now).trim() : '';
+        if (src) return type === 'append' ? joinQuery(ch.url, src) : resolveRelative(ch.url, src);
         if (type === 'flussonic' || type === 'flussonic-hls' || type === 'flussonic-ts' || type === 'fs') {
-            if (src) return resolveRelative(ch.url, src);
             return flussonicUrl(ch.url, start, end, type === 'flussonic-ts');
         }
-        if (type === 'xc') {
-            if (src) return resolveRelative(ch.url, src);
-            return xcUrl(ch.url, start, end, now);
-        }
-        if (src) return resolveRelative(ch.url, src);
+        if (type === 'xc') return xcUrl(ch.url, start, end, now);
         return joinQuery(ch.url, '?utc=' + start + '&lutc=' + now);
     }
 
@@ -2534,7 +2552,7 @@ window.IptvChangelog = "# Что нового в FusionTV\n\nНовую верс
                 var el = buf.slice(a, b);
                 pos = b + 12;
                 try {
-                    var h = attrs(el.slice(0, el.indexOf('>')));
+                    var h = xmlAttrs(el.slice(0, el.indexOf('>')));
                     if (!h.channel || (opts.channel && !opts.channel(h.channel))) continue;
                     var st = xmltvTime(h.start), en = xmltvTime(h.stop);
                     if (!st || !en || !opts.accept(h.channel, st, en)) continue;
