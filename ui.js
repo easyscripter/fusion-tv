@@ -387,9 +387,8 @@
         if (!SENDER || !(window.crypto && window.crypto.getRandomValues)) { Lampa.Noty.show('QR-ввод недоступен на этом устройстве'); return done(); }
         var topic = 'lampa-iptv-' + rnd(20);
         var link = SENDER + '#' + topic;
-        var q = QR(0, 'M'); q.addData(link); q.make();
         var box = $('<div style="text-align:center"></div>');
-        box.append($('<div style="display:inline-block;background:#fff;padding:12px;border-radius:8px"></div>').html(q.createSvgTag(6, 0)));
+        box.append(qrBox(link));
         box.append('<div style="margin-top:1em">Наведите камеру телефона и отправьте ссылки</div>');
         var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
         var stop = false, timer, until = Date.now() + 10 * 60 * 1000;
@@ -422,7 +421,7 @@
         var pf = Lampa.Platform;
         // в приложении под Android window.open не уводит из WebView
         if (pf && pf.is && pf.is('android') && Lampa.Android && Lampa.Android.openBrowser) Lampa.Android.openBrowser(link);
-        else window.open(link, '_blank');
+        else window.open(link, '_blank', 'noopener,noreferrer');
     }
     function qrBox(link) {
         var q = QR(0, 'M'); q.addData(link); q.make();
@@ -522,6 +521,38 @@
         '.iptvl-diag{padding:.5em .7em;border-radius:.4em;line-height:1.4;white-space:pre-line}.iptvl-diag.focus{background:#fff;color:#000}' +
         '.iptvl-modal-body{padding-bottom:4.5em;box-sizing:border-box}';
 
+    // прокрутка не работала без явной высоты: считаем её от верха блока до низа экрана;
+    // offsetTop не зависит от transform, кэшируем последнюю высоту и троттлим resize
+    function bindFit(node) {
+        var fitTimer = null, fitTimers = [], lastH = 0;
+        function fit() {
+            if (!node || !document.body || !document.body.contains(node)) return;
+            var top = 0, e = node;
+            while (e) { top += e.offsetTop || 0; e = e.offsetParent; }
+            var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+            var nav = document.querySelector('.navigation-bar');
+            var navH = nav ? (nav.offsetHeight || 0) : 0;
+            var h = Math.max(200, Math.floor(vh - top - navH - 8));
+            if (h !== lastH) { lastH = h; node.style.height = h + 'px'; }
+        }
+        function scheduleFit() {
+            clearTimeout(fitTimer);
+            fitTimer = setTimeout(function () { fitTimer = null; fit(); }, 80);
+        }
+        $(window).on('resize orientationchange', scheduleFit);
+        if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', scheduleFit);
+        [300, 1000, 2500].forEach(function (ms) { fitTimers.push(setTimeout(fit, ms)); });
+        return {
+            fit: fit,
+            destroy: function () {
+                clearTimeout(fitTimer);
+                fitTimers.forEach(clearTimeout);
+                $(window).off('resize orientationchange', scheduleFit);
+                if (window.visualViewport && window.visualViewport.removeEventListener) window.visualViewport.removeEventListener('resize', scheduleFit);
+            }
+        };
+    }
+
     function Comp() {
         var html = $('<div class="iptvl"><div class="iptvl__menu"></div><div class="iptvl__list"><div class="iptvl-head"></div><div class="iptvl__scr"></div></div></div>');
         var listBox = html.find('.iptvl__list');
@@ -541,24 +572,7 @@
         html.find('.iptvl__menu').append(menuScroll.render());
         html.find('.iptvl__scr').append(listScroll.render());
 
-        // прокрутка не работала без явной высоты: считаем её от верха блока до низа экрана
-        // offsetTop не зависит от transform: при открытии экран анимируется, и offset() давал завышенный верх (пустота внизу)
-        var fitTimer = null, fitTimers = [];
-        function fit() {
-            var top = 0, e = html[0];
-            while (e) { top += e.offsetTop || 0; e = e.offsetParent; }
-            var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
-            var nav = $('.navigation-bar:visible');
-            var navH = nav.length ? (nav.outerHeight() || 0) : 0;
-            html.css('height', Math.max(200, Math.floor(vh - top - navH - 8)) + 'px');
-        }
-        function scheduleFit() {
-            clearTimeout(fitTimer);
-            fitTimer = setTimeout(function () { fitTimer = null; if (html.closest('body').length) fit(); }, 80);
-        }
-        $(window).on('resize orientationchange', scheduleFit);
-        if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', scheduleFit);
-        [300, 1000, 2500].forEach(function (ms) { fitTimers.push(setTimeout(function () { if (html.closest('body').length) fit(); }, ms)); });
+        var fitCtl = bindFit(html[0]);
 
         function buildMenu() {
             var groups = {}, order = {};
@@ -846,7 +860,7 @@
 
         this.start = function () {
             if (Lampa.Activity.active() && Lampa.Activity.active().activity !== this.activity) return;
-            fit();
+            fitCtl.fit();
             if (inited && S.dirty) { S.dirty = false; return this.load(); }
             if (!inited) {
                 inited = true;
@@ -897,7 +911,7 @@
 
         this.pause = function () { };
         this.stop = function () { };
-        this.destroy = function () { clearTimeout(fitTimer); fitTimers.forEach(clearTimeout); $(window).off('resize orientationchange', scheduleFit).off('mouseup', mouseUp); if (window.visualViewport && window.visualViewport.removeEventListener) window.visualViewport.removeEventListener('resize', scheduleFit); S.onEpg = null; S.refresh = null; menuScroll.destroy(); listScroll.destroy(); html.remove(); };
+        this.destroy = function () { fitCtl.destroy(); $(window).off('mouseup', mouseUp); S.onEpg = null; S.refresh = null; menuScroll.destroy(); listScroll.destroy(); html.remove(); };
     }
 
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 21h6M12 17v4"/><path d="M10.5 8.5v5l4-2.5z" fill="currentColor"/></svg>';
@@ -955,11 +969,12 @@
 
     function postText(url, body) {
         return new Promise(function (res, rej) {
-            var done = false, ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            var done = false, x = null, ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
             var timer = setTimeout(function () {
                 if (done) return;
                 done = true;
                 if (ctl) try { ctl.abort(); } catch (e) { }
+                if (x) try { x.abort(); } catch (e) { }
                 rej(new Error('Таймаут отправки'));
             }, 15000);
             function ok() { if (done) return; done = true; clearTimeout(timer); res(); }
@@ -970,7 +985,7 @@
                     .then(ok, fail);
                 return;
             }
-            var x = new XMLHttpRequest();
+            x = new XMLHttpRequest();
             x.open('POST', url, true);
             x.timeout = 15000;
             x.onload = function () { if (x.status >= 200 && x.status < 300) ok(); else fail(new Error('HTTP ' + x.status)); };
@@ -1067,12 +1082,11 @@
     }
 
     function showLogsScreen(back) {
-        var lines = buildLogText().split('\n');
+        var lines = buildLogText().split('\n').filter(Boolean);
         var box = $('<div class="iptvl-modal-body"></div>');
-        lines.forEach(function (ln) {
-            if (!ln) return;
-            box.append($('<div class="iptvl-diag selector" style="font-size:.9em;word-break:break-all"></div>').text(ln));
-        });
+        for (var i = 0; i < lines.length; i += 6) {
+            box.append($('<div class="iptvl-diag selector" style="font-size:.9em;word-break:break-all"></div>').text(lines.slice(i, i + 6).join('\n')));
+        }
         Lampa.Modal.open({ title: 'Логи ' + NAME + ' (' + LOG.size() + ')', html: box, size: 'medium', onBack: function () { Lampa.Modal.close(); back(); } });
     }
 
@@ -1174,6 +1188,7 @@
     var readyP = null;
     window.FusionIptv = {
         stat: stat,
+        bindFit: bindFit,
         configured: function () { return !!Lampa.Storage.get(K.url, ''); },
         // плейлист и EPG загружаются, даже если экран IPTV ещё не открывали
         ready: function () {

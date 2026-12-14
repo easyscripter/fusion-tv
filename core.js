@@ -364,7 +364,8 @@
                 }
                 for (var i = 0; i < segs.length; i++) {
                     var s = segs[i];
-                    if (s.length >= 10 && /^[A-Za-z0-9_-]+$/.test(s) && !/^(?:archive-|index-|mono-|timeshift|dvr-|ch\d+$)/i.test(s)) segs[i] = '***';
+                    var mExt = /^([A-Za-z0-9_-]{10,})(\.(?:m3u8?|xml(?:\.gz)?))?$/i.exec(s);
+                    if (mExt && !/^(?:archive-|index-|mono-|timeshift|dvr-|ch\d+$)/i.test(mExt[1])) segs[i] = '***' + (mExt[2] || '');
                 }
                 base = host + '/' + segs.join('/');
             }

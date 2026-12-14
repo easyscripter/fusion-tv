@@ -2297,7 +2297,7 @@ var qrcode = function() {
     return qrcode;
 }));
 return qrcode; })();
-window.IptvChangelog = "# Что нового в FusionTV\n\nНовую версию добавляйте сверху: `## номер` и пункты списком через `- `.\nНомер верхнего раздела становится версией плагина. После правки запустите `./build.sh`.\n\n## 0.9\n- Каналы на главной странице Lampa: отдельные строки «FusionTV — Избранное» и «FusionTV — Недавние» с широкоформатными карточками, логотипом, текущей передачей и прогресс-баром из EPG\n- Строка «Fusion TV - Спорт-центр — Сегодня играют» на главной: сегодняшние матчи любимых команд из Спорт-центра с временем начала, живым счётом и переходом к трансляции\n- Запуск канала сразу по нажатию с главной; долгое нажатие открывает меню действий\n- Раздел «На главной» в настройках FusionTV: включение/выключение, выбор источника, показ «Сегодня играют» и позиция (вверху или внизу главной)\n- В плашке плеера появились пауза/воспроизведение (в эфире и архиве, с кнопки и аппаратных клавиш пульта), а также выбор аудиодорожки, субтитров и масштаба экрана\n- Архив из основного таймлайна, меню «Архив» и Спорт-центра теперь открывается в едином плеере FusionTV (с гидом, переключением каналов и кнопкой «Эфир»)\n- Исправлено выравнивание шапки турнирных таблиц в Спорт-центре по колонкам со значениями\n\n## 0.8\n- Анонимная статистика использования через Яндекс Метрику; выключается в «О плагине» переключателем «Анонимная статистика»\n\n## 0.7\n- Группа в Telegram @fusion_iptv_plugin: вопросы и новости\n- При первом запуске подсказки: как добавить плейлист по QR-коду или ссылкой и где что находится\n- Окно «Что нового» показывается один раз после обновления, открыть его снова можно в «О плагине»\n\n## 0.6\n- «Диагностика» в разделе «О плагине»: показывает, почему что-то не загружается\n\n## 0.4\n- Лампа больше не падает при загрузке телепрограммы на ТВ и планшетах\n\n## 0.3\n- Спорт-центр: матчи, таблицы и поиск канала с трансляцией\n";
+window.IptvChangelog = "# Что нового в FusionTV\n\nНовую версию добавляйте сверху: `## номер` и пункты списком через `- `.\nНомер верхнего раздела становится версией плагина. После правки запустите `./build.sh`.\n\n## 0.9.1\n- Расширена поддержка архива: `timeshift` (hls.gd), наследование настроек архива из шапки `#EXTM3U`, а также форматы `flussonic`, `xc`, `append`, `default` и относительные шаблоны `catchup-source`\n- Автоматический переход `http://` → `https://` при загрузке плейлистов с 301-редиректом без CORS-заголовков\n- Раздел «Логи для поддержки» в «О плагине»: просмотр на экране, копирование, скачивание и передача на телефон по QR-коду с автоматической маскировкой токенов и паролей\n- Исправлена прокрутка и навигация в мастере настройки Спорт-центра: кнопки «Назад» и «Далее» закреплены внизу, пульт ТВ проходит весь список команд без перескока\n\n## 0.9\n- Каналы на главной странице Lampa: отдельные строки «FusionTV — Избранное» и «FusionTV — Недавние» с широкоформатными карточками, логотипом, текущей передачей и прогресс-баром из EPG\n- Строка «Fusion TV - Спорт-центр — Сегодня играют» на главной: сегодняшние матчи любимых команд из Спорт-центра с временем начала, живым счётом и переходом к трансляции\n- Запуск канала сразу по нажатию с главной; долгое нажатие открывает меню действий\n- Раздел «На главной» в настройках FusionTV: включение/выключение, выбор источника, показ «Сегодня играют» и позиция (вверху или внизу главной)\n- В плашке плеера появились пауза/воспроизведение (в эфире и архиве, с кнопки и аппаратных клавиш пульта), а также выбор аудиодорожки, субтитров и масштаба экрана\n- Архив из основного таймлайна, меню «Архив» и Спорт-центра теперь открывается в едином плеере FusionTV (с гидом, переключением каналов и кнопкой «Эфир»)\n- Исправлено выравнивание шапки турнирных таблиц в Спорт-центре по колонкам со значениями\n\n## 0.8\n- Анонимная статистика использования через Яндекс Метрику; выключается в «О плагине» переключателем «Анонимная статистика»\n\n## 0.7\n- Группа в Telegram @fusion_iptv_plugin: вопросы и новости\n- При первом запуске подсказки: как добавить плейлист по QR-коду или ссылкой и где что находится\n- Окно «Что нового» показывается один раз после обновления, открыть его снова можно в «О плагине»\n\n## 0.6\n- «Диагностика» в разделе «О плагине»: показывает, почему что-то не загружается\n\n## 0.4\n- Лампа больше не падает при загрузке телепрограммы на ТВ и планшетах\n\n## 0.3\n- Спорт-центр: матчи, таблицы и поиск канала с трансляцией\n";
 // Ядро IPTV-плагина без привязки к Лампе: парсер M3U, ссылки архива, потоковый разбор XMLTV.
 // Работает и в браузере (window.IptvCore), и в node (module.exports).
 (function (root) {
@@ -2664,7 +2664,8 @@ window.IptvChangelog = "# Что нового в FusionTV\n\nНовую верс
                 }
                 for (var i = 0; i < segs.length; i++) {
                     var s = segs[i];
-                    if (s.length >= 10 && /^[A-Za-z0-9_-]+$/.test(s) && !/^(?:archive-|index-|mono-|timeshift|dvr-|ch\d+$)/i.test(s)) segs[i] = '***';
+                    var mExt = /^([A-Za-z0-9_-]{10,})(\.(?:m3u8?|xml(?:\.gz)?))?$/i.exec(s);
+                    if (mExt && !/^(?:archive-|index-|mono-|timeshift|dvr-|ch\d+$)/i.test(mExt[1])) segs[i] = '***' + (mExt[2] || '');
                 }
                 base = host + '/' + segs.join('/');
             }
@@ -4118,22 +4119,7 @@ window.IptvPlayer = (function () {
         var dr = null, steps = [], si = 0, setupSeq = 0; // состояние мастера настройки
         var bc = {}, sportCh = [], cardIndex = {}, scanKey = ''; // где смотреть: передачи плейлиста по событиям, спортивные каналы, карточки по id
 
-        var fitTimer = null, fitTimers = [];
-        function fit() {
-            var top = 0, e = html[0];
-            while (e) { top += e.offsetTop || 0; e = e.offsetParent; }
-            var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
-            var nav = $('.navigation-bar:visible');
-            var navH = nav.length ? (nav.outerHeight() || 0) : 0;
-            html.css('height', Math.max(200, Math.floor(vh - top - navH - 8)) + 'px');
-        }
-        function scheduleFit() {
-            clearTimeout(fitTimer);
-            fitTimer = setTimeout(function () { fitTimer = null; if (html.closest('body').length) fit(); }, 80);
-        }
-        $(window).on('resize orientationchange', scheduleFit);
-        if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', scheduleFit);
-        [300, 1000, 2500].forEach(function (ms) { fitTimers.push(setTimeout(function () { if (html.closest('body').length) fit(); }, ms)); });
+        var fitCtl = window.FusionIptv && window.FusionIptv.bindFit ? window.FusionIptv.bindFit(html[0]) : { fit: function () { }, destroy: function () { } };
 
         function toMenu() { zone = 'sport_menu'; Lampa.Controller.toggle('sport_menu'); }
         function toList() { zone = 'sport_list'; Lampa.Controller.toggle('sport_list'); }
@@ -4531,7 +4517,11 @@ window.IptvPlayer = (function () {
             var el = $('<div class="sprt-tile selector"></div>').toggleClass('on', on);
             if (logo) el.append($('<img loading="lazy">').attr('src', logo).on('error', function () { $(this).remove(); }));
             el.append($('<span></span>').text(label));
-            el.on('hover:focus', function () { lastCard = el[0]; listScroll.update(el); }).on('hover:enter', function () { el.toggleClass('on', onToggle()); });
+            el.on('hover:focus', function () {
+                lastCard = el[0];
+                if (inFoot) { inFoot = false; Lampa.Controller.collectionSet(listScroll.render()); }
+                listScroll.update(el);
+            }).on('hover:enter', function () { el.toggleClass('on', onToggle()); });
             return el;
         }
         function toggleIn(arr, v) { var i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); else arr.push(v); return i < 0; }
@@ -4613,7 +4603,6 @@ window.IptvPlayer = (function () {
 
         function finishList(first) {
             if (first || zone === 'sport_list') toList();
-            else if (listScroll.render().find('.selector').length) Lampa.Controller.collectionSet(listScroll.render());
         }
         function advance(first) {
             var step = steps[si];
@@ -4639,7 +4628,7 @@ window.IptvPlayer = (function () {
 
         this.start = function () {
             if (Lampa.Activity.active() && Lampa.Activity.active().activity !== this.activity) return;
-            fit();
+            fitCtl.fit();
             // вкладки сверху: влево/вправо по вкладкам (с первой — боковое меню Лампы), вниз — в содержимое
             Lampa.Controller.add('sport_menu', {
                 toggle: function () { zone = 'sport_menu'; Lampa.Controller.collectionSet(menuScroll.render()); Lampa.Controller.collectionFocus(lastMenu || false, menuScroll.render()); },
@@ -4691,7 +4680,7 @@ window.IptvPlayer = (function () {
 
         this.pause = function () { clearInterval(timer); };
         this.stop = function () { clearInterval(timer); };
-        this.destroy = function () { clearInterval(timer); clearTimeout(fitTimer); fitTimers.forEach(clearTimeout); loadSeq++; setupSeq++; $(window).off('resize orientationchange', scheduleFit); if (window.visualViewport && window.visualViewport.removeEventListener) window.visualViewport.removeEventListener('resize', scheduleFit); menuScroll.destroy(); listScroll.destroy(); html.remove(); };
+        this.destroy = function () { clearInterval(timer); fitCtl.destroy(); loadSeq++; setupSeq++; menuScroll.destroy(); listScroll.destroy(); html.remove(); };
     }
 
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.8 2.8-1.4 4.4H9.6l-1.4-4.4z"/><path d="M12 3v4.5M15.8 10.3L20 9M14.4 14.7l2.6 3.5M9.6 14.7l-2.6 3.5M8.2 10.3L4 9"/></svg>';
@@ -5152,9 +5141,8 @@ window.IptvPlayer = (function () {
         if (!SENDER || !(window.crypto && window.crypto.getRandomValues)) { Lampa.Noty.show('QR-ввод недоступен на этом устройстве'); return done(); }
         var topic = 'lampa-iptv-' + rnd(20);
         var link = SENDER + '#' + topic;
-        var q = QR(0, 'M'); q.addData(link); q.make();
         var box = $('<div style="text-align:center"></div>');
-        box.append($('<div style="display:inline-block;background:#fff;padding:12px;border-radius:8px"></div>').html(q.createSvgTag(6, 0)));
+        box.append(qrBox(link));
         box.append('<div style="margin-top:1em">Наведите камеру телефона и отправьте ссылки</div>');
         var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
         var stop = false, timer, until = Date.now() + 10 * 60 * 1000;
@@ -5187,7 +5175,7 @@ window.IptvPlayer = (function () {
         var pf = Lampa.Platform;
         // в приложении под Android window.open не уводит из WebView
         if (pf && pf.is && pf.is('android') && Lampa.Android && Lampa.Android.openBrowser) Lampa.Android.openBrowser(link);
-        else window.open(link, '_blank');
+        else window.open(link, '_blank', 'noopener,noreferrer');
     }
     function qrBox(link) {
         var q = QR(0, 'M'); q.addData(link); q.make();
@@ -5287,6 +5275,38 @@ window.IptvPlayer = (function () {
         '.iptvl-diag{padding:.5em .7em;border-radius:.4em;line-height:1.4;white-space:pre-line}.iptvl-diag.focus{background:#fff;color:#000}' +
         '.iptvl-modal-body{padding-bottom:4.5em;box-sizing:border-box}';
 
+    // прокрутка не работала без явной высоты: считаем её от верха блока до низа экрана;
+    // offsetTop не зависит от transform, кэшируем последнюю высоту и троттлим resize
+    function bindFit(node) {
+        var fitTimer = null, fitTimers = [], lastH = 0;
+        function fit() {
+            if (!node || !document.body || !document.body.contains(node)) return;
+            var top = 0, e = node;
+            while (e) { top += e.offsetTop || 0; e = e.offsetParent; }
+            var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+            var nav = document.querySelector('.navigation-bar');
+            var navH = nav ? (nav.offsetHeight || 0) : 0;
+            var h = Math.max(200, Math.floor(vh - top - navH - 8));
+            if (h !== lastH) { lastH = h; node.style.height = h + 'px'; }
+        }
+        function scheduleFit() {
+            clearTimeout(fitTimer);
+            fitTimer = setTimeout(function () { fitTimer = null; fit(); }, 80);
+        }
+        $(window).on('resize orientationchange', scheduleFit);
+        if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', scheduleFit);
+        [300, 1000, 2500].forEach(function (ms) { fitTimers.push(setTimeout(fit, ms)); });
+        return {
+            fit: fit,
+            destroy: function () {
+                clearTimeout(fitTimer);
+                fitTimers.forEach(clearTimeout);
+                $(window).off('resize orientationchange', scheduleFit);
+                if (window.visualViewport && window.visualViewport.removeEventListener) window.visualViewport.removeEventListener('resize', scheduleFit);
+            }
+        };
+    }
+
     function Comp() {
         var html = $('<div class="iptvl"><div class="iptvl__menu"></div><div class="iptvl__list"><div class="iptvl-head"></div><div class="iptvl__scr"></div></div></div>');
         var listBox = html.find('.iptvl__list');
@@ -5306,24 +5326,7 @@ window.IptvPlayer = (function () {
         html.find('.iptvl__menu').append(menuScroll.render());
         html.find('.iptvl__scr').append(listScroll.render());
 
-        // прокрутка не работала без явной высоты: считаем её от верха блока до низа экрана
-        // offsetTop не зависит от transform: при открытии экран анимируется, и offset() давал завышенный верх (пустота внизу)
-        var fitTimer = null, fitTimers = [];
-        function fit() {
-            var top = 0, e = html[0];
-            while (e) { top += e.offsetTop || 0; e = e.offsetParent; }
-            var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
-            var nav = $('.navigation-bar:visible');
-            var navH = nav.length ? (nav.outerHeight() || 0) : 0;
-            html.css('height', Math.max(200, Math.floor(vh - top - navH - 8)) + 'px');
-        }
-        function scheduleFit() {
-            clearTimeout(fitTimer);
-            fitTimer = setTimeout(function () { fitTimer = null; if (html.closest('body').length) fit(); }, 80);
-        }
-        $(window).on('resize orientationchange', scheduleFit);
-        if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', scheduleFit);
-        [300, 1000, 2500].forEach(function (ms) { fitTimers.push(setTimeout(function () { if (html.closest('body').length) fit(); }, ms)); });
+        var fitCtl = bindFit(html[0]);
 
         function buildMenu() {
             var groups = {}, order = {};
@@ -5611,7 +5614,7 @@ window.IptvPlayer = (function () {
 
         this.start = function () {
             if (Lampa.Activity.active() && Lampa.Activity.active().activity !== this.activity) return;
-            fit();
+            fitCtl.fit();
             if (inited && S.dirty) { S.dirty = false; return this.load(); }
             if (!inited) {
                 inited = true;
@@ -5662,7 +5665,7 @@ window.IptvPlayer = (function () {
 
         this.pause = function () { };
         this.stop = function () { };
-        this.destroy = function () { clearTimeout(fitTimer); fitTimers.forEach(clearTimeout); $(window).off('resize orientationchange', scheduleFit).off('mouseup', mouseUp); if (window.visualViewport && window.visualViewport.removeEventListener) window.visualViewport.removeEventListener('resize', scheduleFit); S.onEpg = null; S.refresh = null; menuScroll.destroy(); listScroll.destroy(); html.remove(); };
+        this.destroy = function () { fitCtl.destroy(); $(window).off('mouseup', mouseUp); S.onEpg = null; S.refresh = null; menuScroll.destroy(); listScroll.destroy(); html.remove(); };
     }
 
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 21h6M12 17v4"/><path d="M10.5 8.5v5l4-2.5z" fill="currentColor"/></svg>';
@@ -5720,11 +5723,12 @@ window.IptvPlayer = (function () {
 
     function postText(url, body) {
         return new Promise(function (res, rej) {
-            var done = false, ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            var done = false, x = null, ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
             var timer = setTimeout(function () {
                 if (done) return;
                 done = true;
                 if (ctl) try { ctl.abort(); } catch (e) { }
+                if (x) try { x.abort(); } catch (e) { }
                 rej(new Error('Таймаут отправки'));
             }, 15000);
             function ok() { if (done) return; done = true; clearTimeout(timer); res(); }
@@ -5735,7 +5739,7 @@ window.IptvPlayer = (function () {
                     .then(ok, fail);
                 return;
             }
-            var x = new XMLHttpRequest();
+            x = new XMLHttpRequest();
             x.open('POST', url, true);
             x.timeout = 15000;
             x.onload = function () { if (x.status >= 200 && x.status < 300) ok(); else fail(new Error('HTTP ' + x.status)); };
@@ -5832,12 +5836,11 @@ window.IptvPlayer = (function () {
     }
 
     function showLogsScreen(back) {
-        var lines = buildLogText().split('\n');
+        var lines = buildLogText().split('\n').filter(Boolean);
         var box = $('<div class="iptvl-modal-body"></div>');
-        lines.forEach(function (ln) {
-            if (!ln) return;
-            box.append($('<div class="iptvl-diag selector" style="font-size:.9em;word-break:break-all"></div>').text(ln));
-        });
+        for (var i = 0; i < lines.length; i += 6) {
+            box.append($('<div class="iptvl-diag selector" style="font-size:.9em;word-break:break-all"></div>').text(lines.slice(i, i + 6).join('\n')));
+        }
         Lampa.Modal.open({ title: 'Логи ' + NAME + ' (' + LOG.size() + ')', html: box, size: 'medium', onBack: function () { Lampa.Modal.close(); back(); } });
     }
 
@@ -5939,6 +5942,7 @@ window.IptvPlayer = (function () {
     var readyP = null;
     window.FusionIptv = {
         stat: stat,
+        bindFit: bindFit,
         configured: function () { return !!Lampa.Storage.get(K.url, ''); },
         // плейлист и EPG загружаются, даже если экран IPTV ещё не открывали
         ready: function () {

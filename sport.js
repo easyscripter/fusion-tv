@@ -84,22 +84,7 @@
         var dr = null, steps = [], si = 0, setupSeq = 0; // состояние мастера настройки
         var bc = {}, sportCh = [], cardIndex = {}, scanKey = ''; // где смотреть: передачи плейлиста по событиям, спортивные каналы, карточки по id
 
-        var fitTimer = null, fitTimers = [];
-        function fit() {
-            var top = 0, e = html[0];
-            while (e) { top += e.offsetTop || 0; e = e.offsetParent; }
-            var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
-            var nav = $('.navigation-bar:visible');
-            var navH = nav.length ? (nav.outerHeight() || 0) : 0;
-            html.css('height', Math.max(200, Math.floor(vh - top - navH - 8)) + 'px');
-        }
-        function scheduleFit() {
-            clearTimeout(fitTimer);
-            fitTimer = setTimeout(function () { fitTimer = null; if (html.closest('body').length) fit(); }, 80);
-        }
-        $(window).on('resize orientationchange', scheduleFit);
-        if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', scheduleFit);
-        [300, 1000, 2500].forEach(function (ms) { fitTimers.push(setTimeout(function () { if (html.closest('body').length) fit(); }, ms)); });
+        var fitCtl = window.FusionIptv && window.FusionIptv.bindFit ? window.FusionIptv.bindFit(html[0]) : { fit: function () { }, destroy: function () { } };
 
         function toMenu() { zone = 'sport_menu'; Lampa.Controller.toggle('sport_menu'); }
         function toList() { zone = 'sport_list'; Lampa.Controller.toggle('sport_list'); }
@@ -497,7 +482,11 @@
             var el = $('<div class="sprt-tile selector"></div>').toggleClass('on', on);
             if (logo) el.append($('<img loading="lazy">').attr('src', logo).on('error', function () { $(this).remove(); }));
             el.append($('<span></span>').text(label));
-            el.on('hover:focus', function () { lastCard = el[0]; listScroll.update(el); }).on('hover:enter', function () { el.toggleClass('on', onToggle()); });
+            el.on('hover:focus', function () {
+                lastCard = el[0];
+                if (inFoot) { inFoot = false; Lampa.Controller.collectionSet(listScroll.render()); }
+                listScroll.update(el);
+            }).on('hover:enter', function () { el.toggleClass('on', onToggle()); });
             return el;
         }
         function toggleIn(arr, v) { var i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); else arr.push(v); return i < 0; }
@@ -579,7 +568,6 @@
 
         function finishList(first) {
             if (first || zone === 'sport_list') toList();
-            else if (listScroll.render().find('.selector').length) Lampa.Controller.collectionSet(listScroll.render());
         }
         function advance(first) {
             var step = steps[si];
@@ -605,7 +593,7 @@
 
         this.start = function () {
             if (Lampa.Activity.active() && Lampa.Activity.active().activity !== this.activity) return;
-            fit();
+            fitCtl.fit();
             // вкладки сверху: влево/вправо по вкладкам (с первой — боковое меню Лампы), вниз — в содержимое
             Lampa.Controller.add('sport_menu', {
                 toggle: function () { zone = 'sport_menu'; Lampa.Controller.collectionSet(menuScroll.render()); Lampa.Controller.collectionFocus(lastMenu || false, menuScroll.render()); },
@@ -657,7 +645,7 @@
 
         this.pause = function () { clearInterval(timer); };
         this.stop = function () { clearInterval(timer); };
-        this.destroy = function () { clearInterval(timer); clearTimeout(fitTimer); fitTimers.forEach(clearTimeout); loadSeq++; setupSeq++; $(window).off('resize orientationchange', scheduleFit); if (window.visualViewport && window.visualViewport.removeEventListener) window.visualViewport.removeEventListener('resize', scheduleFit); menuScroll.destroy(); listScroll.destroy(); html.remove(); };
+        this.destroy = function () { clearInterval(timer); fitCtl.destroy(); loadSeq++; setupSeq++; menuScroll.destroy(); listScroll.destroy(); html.remove(); };
     }
 
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.8 2.8-1.4 4.4H9.6l-1.4-4.4z"/><path d="M12 3v4.5M15.8 10.3L20 9M14.4 14.7l2.6 3.5M9.6 14.7l-2.6 3.5M8.2 10.3L4 9"/></svg>';

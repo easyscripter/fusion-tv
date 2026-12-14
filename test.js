@@ -208,6 +208,9 @@ assert.deepStrictEqual(stat('installed', 2027, 1, 8), ['installed/day', 'install
     assert.strictEqual(C.sanitizeUrl('http://s:8080/myu/myp/12345.ts'), 'http://s:8080/***/***/12345.ts');
     assert.strictEqual(C.sanitizeUrl('http://s:8080/myu/myp/12345.m3u8'), 'http://s:8080/***/***/12345.m3u8');
     assert.strictEqual(C.sanitizeUrl('http://s/pl/41/12345.m3u8'), 'http://s/pl/41/12345.m3u8');
+    assert.strictEqual(C.sanitizeUrl('https://provider.tld/pl/a1b2c3d4e5f6g7h8.m3u8'), 'https://provider.tld/pl/***.m3u8');
+    assert.strictEqual(C.sanitizeUrl('https://provider.tld/secretkey12345.m3u'), 'https://provider.tld/***.m3u');
+    assert.strictEqual(C.sanitizeUrl('https://provider.tld/epg_secret_key123.xml.gz'), 'https://provider.tld/***.xml.gz');
 
     const lg = C.createLogger(3);
     assert.strictEqual(lg.size(), 0);
@@ -239,6 +242,13 @@ assert.deepStrictEqual(stat('installed', 2027, 1, 8), ['installed/day', 'install
     assert.ok(chunks.length > 2);
     chunks.forEach(ch => assert.ok(Buffer.byteLength(ch, 'utf8') <= 500));
     assert.strictEqual(chunks.join('\n'), bigLog);
+    // длинная строка > maxBytes режется без превышения лимита UTF-8
+    const overLine = 'Привет'.repeat(30);
+    const overChunks = C.chunkText('start\n' + overLine + '\nend', 60);
+    assert.ok(overChunks.length >= 1);
+    overChunks.forEach(ch => assert.ok(Buffer.byteLength(ch, 'utf8') <= 60));
+    const joinedOver = overChunks.join('\n');
+    assert.ok(joinedOver.startsWith('start\n') && joinedOver.endsWith('\nend') && joinedOver.length < overLine.length);
     console.log('synthetic ok');
 
     // --- живые данные, если дана ссылка ---

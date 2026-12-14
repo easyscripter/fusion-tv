@@ -70,6 +70,8 @@ pre{margin:0;padding:12px;border-radius:8px;background:#1a1c20;border:1px solid 
         function fallback() {
             var ta = document.createElement('textarea');
             ta.value = logText;
+            ta.readOnly = true;
+            ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
             document.body.appendChild(ta);
             ta.select();
             var ok = document.execCommand && document.execCommand('copy');
