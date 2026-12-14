@@ -201,6 +201,9 @@ assert.deepStrictEqual(stat('installed', 2027, 1, 8), ['installed/day', 'install
     assert.strictEqual(C.sanitizeUrl('http://s:8080/timeshift/myu/myp/60/2026-12-14:04-30/123.ts'), 'http://s:8080/timeshift/***/***/60/2026-12-14:04-30/123.ts');
     assert.strictEqual(C.sanitizeUrl('http://s/ch/archive-1700000000-3600.m3u8?key=abc'), 'http://s/ch/archive-1700000000-3600.m3u8?key=***');
     assert.strictEqual(C.sanitizeUrl('http://s/ch/timeshift_abs-1700000000.ts?auth=xyz'), 'http://s/ch/timeshift_abs-1700000000.ts?auth=***');
+    assert.strictEqual(C.sanitizeUrl('https://tv.samuray.team/thls/x1234567890/index.m3u8?device=d7b10458945165652638b7c9eb9f1247'), 'https://tv.samuray.team/thls/***/index.m3u8?device=***');
+    assert.strictEqual(C.sanitizeUrl('http://chcdn.samuray.team/epg.xml.gz?q=eyJ1c2VySWQiOiJsZWQifQ.GCxq7UKxXtuhZputOQJa8z'), 'http://chcdn.samuray.team/epg.xml.gz?q=***');
+    assert.strictEqual(C.sanitizeUrl('https://example.com/search?q=sport'), 'https://example.com/search?q=sport');
 
     const lg = C.createLogger(3);
     lg.push('a', 'one https://h/x?token=sec');

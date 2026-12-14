@@ -1052,6 +1052,103 @@ async function testSelectFocusAndRace() {
     assert.strictEqual(ctrlAtWhere, 'content', 'перед whereMenu из hover:long контроллер должен вернуться в content');
 }
 
+// 11. Фоллбэк http:// -> https:// при загрузке плейлиста (Mixed Content / 301 без CORS)
+async function testPlaylistHttpsFallback() {
+    const m3u = '#EXTM3U\n#EXTINF:-1 tvg-id="c1",Канал 1\nhttps://stream/1.m3u8\n';
+
+    function runCase(initialUrl, handler) {
+        const store = { iptv_lite_url: initialUrl };
+        const requested = [];
+        const ctx = {
+            window: {},
+            document: { currentScript: { src: 'https://example.com/iptv.js' } },
+            $: makeJq(),
+            IptvCore: require('./core.js'),
+            IptvQR: () => ({ addData() { }, make() { }, createSvgTag() { return '<svg/>'; } }),
+            IptvChangelog: '## 1.0\n- test\n',
+            IptvPlayer: { open() { } },
+            Image: function () { },
+            Promise: Promise, Date: Date, Math: Math, Array: Array, Object: Object, String: String, RegExp: RegExp, Error: Error,
+            setTimeout: setTimeout, clearTimeout: clearTimeout, appready: true,
+            Lampa: {
+                Storage: {
+                    get(k, def) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : def; },
+                    set(k, v) { store[k] = v; }
+                },
+                SettingsApi: { addComponent() { }, addParam() { } },
+                Settings: { listener: { follow() { } }, update() { }, create() { } },
+                Component: { add() { } },
+                Listener: { follow() { } },
+                Activity: { push() { } },
+                Controller: { enabled: () => ({ name: 'content' }), toggle() { } },
+                Noty: { show() { } },
+                Select: { show() { } },
+                Reguest: function () {
+                    this.native = function (url, ok, err) {
+                        requested.push(url);
+                        handler(url, ok, err);
+                    };
+                }
+            }
+        };
+        ctx.window = ctx;
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'ui.js'), 'utf8'), ctx);
+        return { api: ctx.FusionIptv, requested };
+    }
+
+    // 11a. http:// падает с status=0 -> повтор по https:// -> успех
+    {
+        const { api, requested } = runCase('http://tv.samuray.team/lst?key=abc', (url, ok, err) => {
+            if (url.startsWith('http://')) err({ status: 0 });
+            else ok(m3u);
+        });
+        await api.ready();
+        assert.deepStrictEqual(requested, [
+            'http://tv.samuray.team/lst?key=abc',
+            'https://tv.samuray.team/lst?key=abc'
+        ]);
+        assert.strictEqual(api.channels().length, 1);
+        assert.strictEqual(api.channels()[0].id, 'c1');
+    }
+
+    // 11b. http:// падает с status=0, https:// отвечает 403 -> ошибка содержит [403]
+    {
+        const { api, requested } = runCase('http://tv.samuray.team/lst?key=bad', (url, ok, err) => {
+            if (url.startsWith('http://')) err({ status: 0 });
+            else err({ status: 403 });
+        });
+        let errMsg = '';
+        try { await api.ready(); } catch (e) { errMsg = e.message; }
+        assert.deepStrictEqual(requested, [
+            'http://tv.samuray.team/lst?key=bad',
+            'https://tv.samuray.team/lst?key=bad'
+        ]);
+        assert.ok(errMsg.indexOf('[403]') >= 0, 'ожидали статус [403] от https-фоллбэка, получили: ' + errMsg);
+    }
+
+    // 11c. http:// вернул HTTP 404 -> фоллбэк на https:// не делается
+    {
+        const { api, requested } = runCase('http://tv.samuray.team/lst?key=404', (url, ok, err) => {
+            err({ status: 404 });
+        });
+        let errMsg = '';
+        try { await api.ready(); } catch (e) { errMsg = e.message; }
+        assert.deepStrictEqual(requested, ['http://tv.samuray.team/lst?key=404']);
+        assert.ok(errMsg.indexOf('[404]') >= 0);
+    }
+
+    // 11d. https:// упал с status=0 -> повторного запроса нет
+    {
+        const { api, requested } = runCase('https://tv.samuray.team/lst?key=down', (url, ok, err) => {
+            err({ status: 0 });
+        });
+        let failed = false;
+        try { await api.ready(); } catch (e) { failed = true; }
+        assert.strictEqual(failed, true);
+        assert.deepStrictEqual(requested, ['https://tv.samuray.team/lst?key=down']);
+    }
+}
+
 Promise.resolve()
     .then(testRowCallbacks)
     .then(testUiBridge)
@@ -1060,6 +1157,7 @@ Promise.resolve()
     .then(testSportTodayRow)
     .then(testUnifiedArchive)
     .then(testSelectFocusAndRace)
+    .then(testPlaylistHttpsFallback)
     .then(() => {
         console.log('home ok');
     }).catch((err) => {

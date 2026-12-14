@@ -352,7 +352,8 @@
     function sanitizeUrl(text) {
         return String(text == null ? '' : text).replace(/https?:\/\/[^\s"'<>]+/gi, function (u) {
             u = u.replace(/^(https?:\/\/)[^/\s@]+@/i, '$1***@');
-            u = u.replace(/([?&](?:token|key|api_key|apikey|pass|password|pwd|auth|hash|sig|sign|secret|user|username|login|sid|session|u|p)=)[^&#]*/gi, '$1***');
+            u = u.replace(/([?&](?:token|key|api_key|apikey|pass|password|pwd|auth|hash|sig|sign|secret|user|username|login|sid|session|device|u|p)=)[^&#]*/gi, '$1***');
+            u = u.replace(/([?&]q=)[A-Za-z0-9_.-]{16,}/gi, '$1***');
             u = u.replace(/(\/(?:live|timeshift)\/)[^/?#]+\/[^/?#]+(\/)/i, '$1***/***$2');
             var sp = splitQuery(u), base = sp.base, proto = base.indexOf('://'), p0 = proto < 0 ? -1 : base.indexOf('/', proto + 3);
             if (p0 >= 0) {

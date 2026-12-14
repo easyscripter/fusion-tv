@@ -203,14 +203,30 @@
         }).catch(function (e) { Lampa.Noty.show(esc(String(e && e.message || e))); })
             .then(function () { plBusy = false; });
     }
+    function fetchPlaylistText(url, seq) {
+        function req(u) {
+            return new Promise(function (res, rej) {
+                new Lampa.Reguest().native(u, res, function (e) { rej(e || {}); }, false, { dataType: 'text' });
+            });
+        }
+        function fail(e) {
+            throw new Error('Не удалось загрузить плейлист' + (e && e.status ? ' [' + e.status + ']' : ''));
+        }
+        return req(url).catch(function (e) {
+            if (seq === loadSeq && (!e || !e.status) && /^http:\/\//i.test(url)) {
+                var httpsUrl = url.replace(/^http:\/\//i, 'https://');
+                log('playlist', 'retry https ' + httpsUrl);
+                return req(httpsUrl).catch(fail);
+            }
+            fail(e);
+        });
+    }
     function loadPlaylist() {
-        var url = Lampa.Storage.get(K.url, '');
+        var url = String(Lampa.Storage.get(K.url, '') || '').trim();
         if (!url) return Promise.reject(new Error('Ссылка на плейлист не задана'));
         var seq = ++loadSeq;
         log('playlist', 'load ' + url);
-        return new Promise(function (res, rej) {
-            new Lampa.Reguest().native(url, res, function (e) { rej(new Error('Не удалось загрузить плейлист' + (e && e.status ? ' [' + e.status + ']' : ''))); }, false, { dataType: 'text' });
-        }).then(function (txt) {
+        return fetchPlaylistText(url, seq).then(function (txt) {
             if (seq !== loadSeq) return { channels: S.channels, epg: S.epgUrl, stale: true };
             var p = C.parseM3U(String(txt));
             if (!p.channels.length) throw new Error('В плейлисте нет каналов');
@@ -436,14 +452,14 @@
     ];
 
     function infoModal(title, rows, buttons) {
-        var box = $('<div></div>');
+        var box = $('<div class="iptvl-modal-body"></div>');
         rows.forEach(function (row) {
             // selector: чтобы длинный текст листался пультом
             box.append($('<div class="iptvl-diag selector"></div>').append($('<b></b>').text(row[0]), $('<div></div>').text(row[1])));
         });
         var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
         var close = function () { Lampa.Modal.close(); if (prev) Lampa.Controller.toggle(prev); };
-        var params = { title: title, html: box, size: 'medium', onBack: close };
+        var params = { title: title, html: box, size: 'medium', buttons_position: 'outside', onBack: close };
         if (buttons) params.buttons = buttons.map(function (b) { return { name: b[0], onSelect: function () { close(); if (b[1]) b[1](); } }; });
         Lampa.Modal.open(params);
     }
@@ -477,6 +493,8 @@
         '.iptvl__list{flex:1;min-width:0;padding-left:1em;display:flex;flex-direction:column}.iptvl__scr{flex:1;min-height:0;position:relative;overflow:hidden}' +
         // у .scroll высота по содержимому, поэтому он не знал, где край, и не прокручивался
         '.iptvl__menu .scroll,.iptvl__scr .scroll{height:100%}' +
+        '.iptvl__menu .scroll__content,.iptvl__scr .scroll__content{height:100%;max-height:100%;-webkit-overflow-scrolling:touch;touch-action:pan-y}' +
+        '.iptvl__menu .scroll__body,.iptvl__scr .scroll__body{padding-bottom:4.5em;box-sizing:border-box}' +
         '.iptvl-cat{padding:.7em 1em;border-radius:.4em;font-size:1.1em;display:flex;justify-content:space-between}' +
         '.iptvl-cat.active{background:rgba(255,255,255,.12)}.iptvl-cat.focus{background:#fff;color:#000}.iptvl-cat span{opacity:.5;margin-left:.5em}' +
         '.iptvl-head{display:flex;height:3.8em;align-items:stretch;margin-bottom:.4em}' +
@@ -494,7 +512,8 @@
         '.iptvl-pr__t{font-size:.8em;opacity:.7}.iptvl-pr__n{overflow:hidden;text-overflow:ellipsis}' +
         '.iptvl-now{position:absolute;top:0;bottom:0;width:2px;background:#ef4444;z-index:2;pointer-events:none}' +
         '.iptvl-empty{padding:2em;opacity:.7;line-height:1.5}' +
-        '.iptvl-diag{padding:.5em .7em;border-radius:.4em;line-height:1.4;white-space:pre-line}.iptvl-diag.focus{background:#fff;color:#000}';
+        '.iptvl-diag{padding:.5em .7em;border-radius:.4em;line-height:1.4;white-space:pre-line}.iptvl-diag.focus{background:#fff;color:#000}' +
+        '.iptvl-modal-body{padding-bottom:4.5em;box-sizing:border-box}';
 
     function Comp() {
         var html = $('<div class="iptvl"><div class="iptvl__menu"></div><div class="iptvl__list"><div class="iptvl-head"></div><div class="iptvl__scr"></div></div></div>');
@@ -520,9 +539,13 @@
         function fit() {
             var top = 0, e = html[0];
             while (e) { top += e.offsetTop || 0; e = e.offsetParent; }
-            html.css('height', Math.max(200, window.innerHeight - top - 8) + 'px');
+            var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+            var nav = $('.navigation-bar:visible');
+            var navH = nav.length ? (nav.outerHeight() || 0) : 0;
+            html.css('height', Math.max(200, Math.floor(vh - top - navH - 8)) + 'px');
         }
-        $(window).on('resize', fit);
+        $(window).on('resize orientationchange', fit);
+        if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', fit);
         [300, 1000, 2500].forEach(function (ms) { setTimeout(function () { if (html.closest('body').length) fit(); }, ms); });
 
         function buildMenu() {
@@ -862,7 +885,7 @@
 
         this.pause = function () { };
         this.stop = function () { };
-        this.destroy = function () { $(window).off('resize', fit).off('mouseup', mouseUp); S.onEpg = null; S.refresh = null; menuScroll.destroy(); listScroll.destroy(); html.remove(); };
+        this.destroy = function () { $(window).off('resize orientationchange', fit).off('mouseup', mouseUp); if (window.visualViewport && window.visualViewport.removeEventListener) window.visualViewport.removeEventListener('resize', fit); S.onEpg = null; S.refresh = null; menuScroll.destroy(); listScroll.destroy(); html.remove(); };
     }
 
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 21h6M12 17v4"/><path d="M10.5 8.5v5l4-2.5z" fill="currentColor"/></svg>';
@@ -900,7 +923,7 @@
         Lampa.Noty.show('Диагностика...');
         loadPlaylist().catch(function () { }).then(function () {
             diagBusy = false;
-            var box = $('<div></div>');
+            var box = $('<div class="iptvl-modal-body"></div>');
             diagnostics().forEach(function (row) {
                 // selector: чтобы длинный список листался пультом
                 box.append($('<div class="iptvl-diag selector"></div>').append($('<b></b>').text(row[0] + ': '), $('<span></span>').text(row[1])));
@@ -1025,7 +1048,7 @@
 
     function showLogsScreen(back) {
         var lines = buildLogText().split('\n');
-        var box = $('<div></div>');
+        var box = $('<div class="iptvl-modal-body"></div>');
         lines.forEach(function (ln) {
             if (!ln) return;
             box.append($('<div class="iptvl-diag selector" style="font-size:.9em;word-break:break-all"></div>').text(ln));
