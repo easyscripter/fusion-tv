@@ -16,9 +16,13 @@
         else if ((m = l.match(/^[-*]\s+(.+)/)) && CHANGELOG.length) CHANGELOG[CHANGELOG.length - 1][1].push(m[1].trim());
     });
     var NAME = 'FusionTV', VERSION = CHANGELOG.length ? CHANGELOG[0][0] : '?', AUTHOR = 'easyscripter', TG = 'fusion_iptv_plugin';
-    // страница отправки с телефона лежит рядом с плагином
-    var SENDER = (function () { try { return document.currentScript.src.replace(/[^\/]*$/, '') + 'send.html'; } catch (e) { return ''; } })();
+    // страницы отправки ссылок и получения логов лежат рядом с плагином
+    var BASE_URL = (function () { try { return document.currentScript.src.replace(/[^\/]*$/, ''); } catch (e) { return ''; } })();
+    var SENDER = BASE_URL ? BASE_URL + 'send.html' : '';
+    var LOG_PAGE = (BASE_URL || 'https://easyscripter.github.io/fusion-tv/') + 'log.html';
     var NTFY = 'https://ntfy.sh/';
+    var LOG = C.createLogger(120);
+    function log(tag, msg) { try { LOG.push(tag, msg); } catch (e) { } }
 
     var S = { channels: [], epgUrl: '', epg: {}, epgUpdated: 0, busy: false, onEpg: null, dirty: false };
 
@@ -199,20 +203,41 @@
         }).catch(function (e) { Lampa.Noty.show(esc(String(e && e.message || e))); })
             .then(function () { plBusy = false; });
     }
+    function fetchPlaylistText(url, seq) {
+        function req(u) {
+            return new Promise(function (res, rej) {
+                new Lampa.Reguest().native(u, res, function (e) { rej(e || {}); }, false, { dataType: 'text' });
+            });
+        }
+        function fail(e) {
+            throw new Error('Не удалось загрузить плейлист' + (e && e.status ? ' [' + e.status + ']' : ''));
+        }
+        return req(url).catch(function (e) {
+            if (seq === loadSeq && (!e || !e.status) && /^http:\/\//i.test(url)) {
+                var httpsUrl = url.replace(/^http:\/\//i, 'https://');
+                log('playlist', 'retry https ' + httpsUrl);
+                return req(httpsUrl).catch(fail);
+            }
+            fail(e);
+        });
+    }
     function loadPlaylist() {
-        var url = Lampa.Storage.get(K.url, '');
+        var url = String(Lampa.Storage.get(K.url, '') || '').trim();
         if (!url) return Promise.reject(new Error('Ссылка на плейлист не задана'));
         var seq = ++loadSeq;
-        return new Promise(function (res, rej) {
-            new Lampa.Reguest().native(url, res, function (e) { rej(new Error('Не удалось загрузить плейлист' + (e && e.status ? ' [' + e.status + ']' : ''))); }, false, { dataType: 'text' });
-        }).then(function (txt) {
+        log('playlist', 'load ' + url);
+        return fetchPlaylistText(url, seq).then(function (txt) {
             if (seq !== loadSeq) return { channels: S.channels, epg: S.epgUrl, stale: true };
             var p = C.parseM3U(String(txt));
             if (!p.channels.length) throw new Error('В плейлисте нет каналов');
             S.raw = p.channels; applyFilters();
             S.epgUrl = p.epg; S.plUpdated = Date.now(); S.plError = '';
+            var types = Object.create(null), archCnt = 0;
+            p.channels.forEach(function (c) { if (c.catchup) { archCnt++; types[c.catchup.type] = (types[c.catchup.type] || 0) + 1; } });
+            var ts = Object.keys(types).map(function (k) { return k + ':' + types[k]; }).join(', ');
+            log('playlist', 'ok ch=' + p.channels.length + ' arch=' + archCnt + (ts ? ' (' + ts + ')' : '') + (p.epg ? ' epg=' + p.epg : ''));
             return p;
-        }).catch(function (e) { if (seq === loadSeq) S.plError = String(e && e.message || e); throw e; });
+        }).catch(function (e) { var msg = String(e && e.message || e); if (seq === loadSeq) S.plError = msg; log('playlist', 'err ' + msg); throw e; });
     }
 
     // ---------- EPG ----------
@@ -233,7 +258,8 @@
         S.channels.forEach(function (c) { if (favs[key(c)]) keep[c.id || key(c)] = Math.max(archiveDaysFor(c), 1); });
         Object.keys(favs).forEach(function (k) { if (!keep[k]) keep[k] = 1; });
         var t = now(), map = Object.create(null), shown = 0, MAXCH = 700;
-        var haveKnown = Object.keys(known).length > 0;
+        var haveKnown = Object.keys(known).length > 0, epgStart = Date.now();
+        log('epg', 'load ' + url);
         Lampa.Noty.show('EPG: загрузка...');
         C.loadEpg(url, {
             fetch: window.fetch.bind(window),
@@ -261,6 +287,7 @@
             });
             map = plain;
             S.epg = map; S.epgUpdated = Date.now(); S.bounds = null;
+            log('epg', 'ok ch=' + Object.keys(map).length + ' ' + ((Date.now() - epgStart) / 1000).toFixed(1) + 's');
             Lampa.Noty.show('EPG обновлён');
             // ошибка перерисовки экрана не должна мешать сохранению и показываться как ошибка загрузки
             try { if (S.onEpg) S.onEpg(); } catch (e) { }
@@ -269,6 +296,7 @@
         }).catch(function (e) {
             map = null;
             S.epgError = String(e && e.message || e).replace(/^EPG:\s*/, '');
+            log('epg', 'err ' + S.epgError);
             Lampa.Noty.show('EPG: ' + esc(S.epgError));
         }).then(function () { S.busy = false; Lampa.Storage.set(K.epgRun, 0); });
     }
@@ -299,7 +327,7 @@
     function playLive(ch, list, arch) {
         IptvPlayer.open(ch, list, {
             progs: function (c) { return S.epg[c.id] || []; },
-            now: now, hm: hm, dayLabel: dayLabel, archiveDays: archiveDaysFor, catchupUrl: C.catchupUrl, onPlay: remember, isFav: isFav, toggleFav: toggleFav,
+            now: now, hm: hm, dayLabel: dayLabel, archiveDays: archiveDaysFor, catchupUrl: C.catchupUrl, onPlay: remember, isFav: isFav, toggleFav: toggleFav, log: log,
             // категории для гида: все, избранное и группы плейлиста в порядке плейлиста
             groups: function () {
                 var fav = arr(K.fav), by = {}, ord = {}, names = [];
@@ -359,9 +387,8 @@
         if (!SENDER || !(window.crypto && window.crypto.getRandomValues)) { Lampa.Noty.show('QR-ввод недоступен на этом устройстве'); return done(); }
         var topic = 'lampa-iptv-' + rnd(20);
         var link = SENDER + '#' + topic;
-        var q = QR(0, 'M'); q.addData(link); q.make();
         var box = $('<div style="text-align:center"></div>');
-        box.append($('<div style="display:inline-block;background:#fff;padding:12px;border-radius:8px"></div>').html(q.createSvgTag(6, 0)));
+        box.append(qrBox(link));
         box.append('<div style="margin-top:1em">Наведите камеру телефона и отправьте ссылки</div>');
         var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
         var stop = false, timer, until = Date.now() + 10 * 60 * 1000;
@@ -390,13 +417,24 @@
         poll();
     }
 
+    function openExternal(link) {
+        var pf = Lampa.Platform;
+        // в приложении под Android window.open не уводит из WebView
+        if (pf && pf.is && pf.is('android') && Lampa.Android && Lampa.Android.openBrowser) Lampa.Android.openBrowser(link);
+        else window.open(link, '_blank', 'noopener,noreferrer');
+    }
+    function qrBox(link) {
+        var q = QR(0, 'M'); q.addData(link); q.make();
+        // ширина от высоты экрана: иначе Лампа растягивает SVG на всё окно и верх кода уезжает за край
+        return $('<div style="display:inline-block;width:32vh;background:#fff;padding:12px;border-radius:8px"></div>')
+            .html(q.createSvgTag({ margin: 0, scalable: true }).replace('<svg', '<svg style="display:block;height:auto"'));
+    }
+
     // на ТВ ссылку открыть нечем, поэтому там только QR; на телефоне и компьютере есть ещё кнопка
     function showTelegram() {
         var link = 'https://t.me/' + TG;
-        var q = QR(0, 'M'); q.addData(link); q.make();
         var box = $('<div style="text-align:center"></div>');
-        // ширина от высоты экрана: иначе Лампа растягивает SVG на всё окно и верх кода уезжает за край
-        box.append($('<div style="display:inline-block;width:32vh;background:#fff;padding:12px;border-radius:8px"></div>').html(q.createSvgTag({ margin: 0, scalable: true }).replace('<svg', '<svg style="display:block;height:auto"')));
+        box.append(qrBox(link));
         box.append('<div style="margin-top:1em">Вопросы и новости о плагине. Наведите камеру телефона или найдите в Telegram</div>');
         box.append($('<div style="margin-top:.5em;font-size:1.3em;font-weight:bold"></div>').text('@' + TG));
         var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
@@ -406,11 +444,7 @@
         params.buttons_position = 'outside';
         if (!(pf && pf.tv && pf.tv())) params.buttons = [{
             name: 'Открыть Telegram',
-            onSelect: function () {
-                // в приложении под Android window.open не уводит из WebView
-                if (pf && pf.is && pf.is('android') && Lampa.Android && Lampa.Android.openBrowser) Lampa.Android.openBrowser(link);
-                else window.open(link, '_blank');
-            }
+            onSelect: function () { openExternal(link); }
         }];
         Lampa.Modal.open(params);
     }
@@ -424,14 +458,14 @@
     ];
 
     function infoModal(title, rows, buttons) {
-        var box = $('<div></div>');
+        var box = $('<div class="iptvl-modal-body"></div>');
         rows.forEach(function (row) {
             // selector: чтобы длинный текст листался пультом
             box.append($('<div class="iptvl-diag selector"></div>').append($('<b></b>').text(row[0]), $('<div></div>').text(row[1])));
         });
         var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
         var close = function () { Lampa.Modal.close(); if (prev) Lampa.Controller.toggle(prev); };
-        var params = { title: title, html: box, size: 'medium', onBack: close };
+        var params = { title: title, html: box, size: 'medium', buttons_position: 'outside', onBack: close };
         if (buttons) params.buttons = buttons.map(function (b) { return { name: b[0], onSelect: function () { close(); if (b[1]) b[1](); } }; });
         Lampa.Modal.open(params);
     }
@@ -465,6 +499,8 @@
         '.iptvl__list{flex:1;min-width:0;padding-left:1em;display:flex;flex-direction:column}.iptvl__scr{flex:1;min-height:0;position:relative;overflow:hidden}' +
         // у .scroll высота по содержимому, поэтому он не знал, где край, и не прокручивался
         '.iptvl__menu .scroll,.iptvl__scr .scroll{height:100%}' +
+        '.iptvl__menu .scroll__content,.iptvl__scr .scroll__content{height:100%;max-height:100%;-webkit-overflow-scrolling:touch;touch-action:pan-y}' +
+        '.iptvl__menu .scroll__body,.iptvl__scr .scroll__body{padding-bottom:4.5em;box-sizing:border-box}' +
         '.iptvl-cat{padding:.7em 1em;border-radius:.4em;font-size:1.1em;display:flex;justify-content:space-between}' +
         '.iptvl-cat.active{background:rgba(255,255,255,.12)}.iptvl-cat.focus{background:#fff;color:#000}.iptvl-cat span{opacity:.5;margin-left:.5em}' +
         '.iptvl-head{display:flex;height:3.8em;align-items:stretch;margin-bottom:.4em}' +
@@ -482,7 +518,40 @@
         '.iptvl-pr__t{font-size:.8em;opacity:.7}.iptvl-pr__n{overflow:hidden;text-overflow:ellipsis}' +
         '.iptvl-now{position:absolute;top:0;bottom:0;width:2px;background:#ef4444;z-index:2;pointer-events:none}' +
         '.iptvl-empty{padding:2em;opacity:.7;line-height:1.5}' +
-        '.iptvl-diag{padding:.5em .7em;border-radius:.4em;line-height:1.4;white-space:pre-line}.iptvl-diag.focus{background:#fff;color:#000}';
+        '.iptvl-diag{padding:.5em .7em;border-radius:.4em;line-height:1.4;white-space:pre-line}.iptvl-diag.focus{background:#fff;color:#000}' +
+        '.iptvl-modal-body{padding-bottom:4.5em;box-sizing:border-box}';
+
+    // прокрутка не работала без явной высоты: считаем её от верха блока до низа экрана;
+    // offsetTop не зависит от transform, кэшируем последнюю высоту и троттлим resize
+    function bindFit(node) {
+        var fitTimer = null, fitTimers = [], lastH = 0;
+        function fit() {
+            if (!node || !document.body || !document.body.contains(node)) return;
+            var top = 0, e = node;
+            while (e) { top += e.offsetTop || 0; e = e.offsetParent; }
+            var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+            var nav = document.querySelector('.navigation-bar');
+            var navH = nav ? (nav.offsetHeight || 0) : 0;
+            var h = Math.max(200, Math.floor(vh - top - navH - 8));
+            if (h !== lastH) { lastH = h; node.style.height = h + 'px'; }
+        }
+        function scheduleFit() {
+            clearTimeout(fitTimer);
+            fitTimer = setTimeout(function () { fitTimer = null; fit(); }, 80);
+        }
+        $(window).on('resize orientationchange', scheduleFit);
+        if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', scheduleFit);
+        [300, 1000, 2500].forEach(function (ms) { fitTimers.push(setTimeout(fit, ms)); });
+        return {
+            fit: fit,
+            destroy: function () {
+                clearTimeout(fitTimer);
+                fitTimers.forEach(clearTimeout);
+                $(window).off('resize orientationchange', scheduleFit);
+                if (window.visualViewport && window.visualViewport.removeEventListener) window.visualViewport.removeEventListener('resize', scheduleFit);
+            }
+        };
+    }
 
     function Comp() {
         var html = $('<div class="iptvl"><div class="iptvl__menu"></div><div class="iptvl__list"><div class="iptvl-head"></div><div class="iptvl__scr"></div></div></div>');
@@ -503,15 +572,7 @@
         html.find('.iptvl__menu').append(menuScroll.render());
         html.find('.iptvl__scr').append(listScroll.render());
 
-        // прокрутка не работала без явной высоты: считаем её от верха блока до низа экрана
-        // offsetTop не зависит от transform: при открытии экран анимируется, и offset() давал завышенный верх (пустота внизу)
-        function fit() {
-            var top = 0, e = html[0];
-            while (e) { top += e.offsetTop || 0; e = e.offsetParent; }
-            html.css('height', Math.max(200, window.innerHeight - top - 8) + 'px');
-        }
-        $(window).on('resize', fit);
-        [300, 1000, 2500].forEach(function (ms) { setTimeout(function () { if (html.closest('body').length) fit(); }, ms); });
+        var fitCtl = bindFit(html[0]);
 
         function buildMenu() {
             var groups = {}, order = {};
@@ -799,7 +860,7 @@
 
         this.start = function () {
             if (Lampa.Activity.active() && Lampa.Activity.active().activity !== this.activity) return;
-            fit();
+            fitCtl.fit();
             if (inited && S.dirty) { S.dirty = false; return this.load(); }
             if (!inited) {
                 inited = true;
@@ -850,7 +911,7 @@
 
         this.pause = function () { };
         this.stop = function () { };
-        this.destroy = function () { $(window).off('resize', fit).off('mouseup', mouseUp); S.onEpg = null; S.refresh = null; menuScroll.destroy(); listScroll.destroy(); html.remove(); };
+        this.destroy = function () { fitCtl.destroy(); $(window).off('mouseup', mouseUp); S.onEpg = null; S.refresh = null; menuScroll.destroy(); listScroll.destroy(); html.remove(); };
     }
 
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 21h6M12 17v4"/><path d="M10.5 8.5v5l4-2.5z" fill="currentColor"/></svg>';
@@ -888,13 +949,171 @@
         Lampa.Noty.show('Диагностика...');
         loadPlaylist().catch(function () { }).then(function () {
             diagBusy = false;
-            var box = $('<div></div>');
+            var box = $('<div class="iptvl-modal-body"></div>');
             diagnostics().forEach(function (row) {
                 // selector: чтобы длинный список листался пультом
                 box.append($('<div class="iptvl-diag selector"></div>').append($('<b></b>').text(row[0] + ': '), $('<span></span>').text(row[1])));
             });
             var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
             Lampa.Modal.open({ title: 'Диагностика FusionTV ' + VERSION, html: box, size: 'medium', onBack: function () { Lampa.Modal.close(); if (prev) Lampa.Controller.toggle(prev); } });
+        });
+    }
+
+    // ---------- сбор и отправка логов (ТВ, приставки, телефоны, планшеты, браузер) ----------
+    function logRnd(n) {
+        if (window.crypto && window.crypto.getRandomValues) return rnd(n);
+        var out = '', chars = '0123456789abcdefghijklmnopqrstuvwxyz';
+        for (var i = 0; i < n; i++) out += chars.charAt(Math.floor(Math.random() * 36));
+        return out;
+    }
+
+    function postText(url, body) {
+        return new Promise(function (res, rej) {
+            var done = false, x = null, ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            var timer = setTimeout(function () {
+                if (done) return;
+                done = true;
+                if (ctl) try { ctl.abort(); } catch (e) { }
+                if (x) try { x.abort(); } catch (e) { }
+                rej(new Error('Таймаут отправки'));
+            }, 15000);
+            function ok() { if (done) return; done = true; clearTimeout(timer); res(); }
+            function fail(e) { if (done) return; done = true; clearTimeout(timer); rej(e); }
+            if (typeof window.fetch === 'function') {
+                fetch(url, ctl ? { method: 'POST', body: body, signal: ctl.signal } : { method: 'POST', body: body })
+                    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); })
+                    .then(ok, fail);
+                return;
+            }
+            x = new XMLHttpRequest();
+            x.open('POST', url, true);
+            x.timeout = 15000;
+            x.onload = function () { if (x.status >= 200 && x.status < 300) ok(); else fail(new Error('HTTP ' + x.status)); };
+            x.onerror = function () { fail(new Error('Нет сети')); };
+            x.ontimeout = function () { fail(new Error('Таймаут отправки')); };
+            x.send(body);
+        });
+    }
+
+    function tzLabel(d) {
+        var off = -d.getTimezoneOffset(), sign = off >= 0 ? '+' : '-', a = Math.abs(off);
+        return 'UTC' + sign + two(Math.floor(a / 60)) + ':' + two(a % 60);
+    }
+
+    function buildLogText() {
+        var d = new Date(), pf = Lampa.Platform;
+        var plat = pf && pf.current ? pf.current() : '?';
+        var tv = !!(pf && pf.tv && pf.tv());
+        var scr = typeof window.innerWidth === 'number' ? window.innerWidth + 'x' + window.innerHeight : '?';
+        var header = [
+            NAME + ' ' + VERSION + ' | ' + d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()) + ' (' + tzLabel(d) + ')',
+            'Platform: ' + plat + ', tv=' + tv + ', screen=' + scr + ', player_iptv=' + (Lampa.Storage.field ? Lampa.Storage.field('player_iptv') : '?') + ', arch=' + Lampa.Storage.get(K.arch, 'auto'),
+            'UA: ' + (typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent.slice(0, 200) : '?')
+        ];
+        diagnostics().forEach(function (row) { header.push(row[0] + ': ' + row[1]); });
+        return LOG.format(header);
+    }
+
+    function copyText(text) {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(text).then(function () { Lampa.Noty.show('Логи скопированы'); }, function () { copyFallback(text); });
+        } else copyFallback(text);
+    }
+
+    function copyFallback(text) {
+        try {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+            document.body.appendChild(ta);
+            ta.focus(); ta.select();
+            var ok = document.execCommand && document.execCommand('copy');
+            document.body.removeChild(ta);
+            Lampa.Noty.show(ok ? 'Логи скопированы' : 'Копирование недоступно на этом устройстве — используйте QR');
+        } catch (e) { Lampa.Noty.show('Копирование недоступно — используйте QR'); }
+    }
+
+    function downloadLog(text) {
+        try {
+            var d = new Date();
+            var name = 'fusiontv-log-' + d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + '-' + two(d.getHours()) + two(d.getMinutes()) + '.txt';
+            var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+            var url = window.URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url; a.download = name;
+            document.body.appendChild(a); a.click();
+            document.body.removeChild(a);
+            setTimeout(function () { try { window.URL.revokeObjectURL(url); } catch (e) { } }, 5000);
+            Lampa.Noty.show('Файл ' + name + ' скачан');
+        } catch (e) { Lampa.Noty.show('Скачивание недоступно — используйте QR'); }
+    }
+
+    var logBusy = false;
+    function sendLogsQr(back) {
+        if (logBusy) return;
+        logBusy = true;
+        var text = buildLogText(), chunks = C.chunkText(text, 3200);
+        var topic = 'lampa-log-' + logRnd(20);
+        Lampa.Noty.show('Отправка логов...');
+        var i = 0;
+        (function next() {
+            if (i >= chunks.length) {
+                logBusy = false;
+                var link = LOG_PAGE + '#' + topic;
+                var box = $('<div style="text-align:center"></div>');
+                box.append(qrBox(link));
+                box.append('<div style="margin-top:1em">Отсканируйте QR телефоном: откроется страница с логом (токены скрыты), его можно скопировать или скачать и прислать в @' + TG + '</div>');
+                box.append($('<div style="margin-top:.5em;font-size:.9em;opacity:.75;word-break:break-all"></div>').text(topic));
+                var pf = Lampa.Platform;
+                var params = { title: 'Логи ' + NAME + ' ' + VERSION, html: box, size: 'small', buttons_position: 'outside', onBack: function () { Lampa.Modal.close(); back(); } };
+                if (!(pf && pf.tv && pf.tv())) params.buttons = [{
+                    name: 'Открыть страницу лога',
+                    onSelect: function () { openExternal(link); }
+                }];
+                Lampa.Modal.open(params);
+                return;
+            }
+            postText(NTFY + topic, chunks[i++]).then(next, function (e) {
+                logBusy = false;
+                Lampa.Noty.show('Не удалось отправить логи: ' + esc(String(e && e.message || e)));
+                back();
+            });
+        })();
+    }
+
+    function showLogsScreen(back) {
+        var lines = buildLogText().split('\n').filter(Boolean);
+        var box = $('<div class="iptvl-modal-body"></div>');
+        for (var i = 0; i < lines.length; i += 6) {
+            box.append($('<div class="iptvl-diag selector" style="font-size:.9em;word-break:break-all"></div>').text(lines.slice(i, i + 6).join('\n')));
+        }
+        Lampa.Modal.open({ title: 'Логи ' + NAME + ' (' + LOG.size() + ')', html: box, size: 'medium', onBack: function () { Lampa.Modal.close(); back(); } });
+    }
+
+    function showLogs() {
+        var pf = Lampa.Platform, isTv = !!(pf && pf.tv && pf.tv());
+        var items = [
+            { title: 'Получить на телефон (QR-код)', act: 'qr' },
+            { title: 'Посмотреть на экране (' + LOG.size() + ' записей)', act: 'view' }
+        ];
+        if (!isTv) items.push({ title: 'Скопировать в буфер', act: 'copy' });
+        if (!isTv && typeof Blob !== 'undefined' && window.URL && typeof window.URL.createObjectURL === 'function') {
+            items.push({ title: 'Скачать файл (.txt)', act: 'dl' });
+        }
+        items.push({ title: 'Очистить логи', act: 'clear' });
+        var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
+        var back = function () { if (prev) Lampa.Controller.toggle(prev); };
+        Lampa.Select.show({
+            title: 'Логи ' + NAME,
+            items: items,
+            onBack: back,
+            onSelect: function (a) {
+                if (a.act === 'qr') sendLogsQr(back);
+                else if (a.act === 'view') showLogsScreen(back);
+                else if (a.act === 'copy') { copyText(buildLogText()); back(); }
+                else if (a.act === 'dl') { downloadLog(buildLogText()); back(); }
+                else { LOG.clear(); Lampa.Noty.show('Логи очищены'); back(); }
+            }
         });
     }
 
@@ -944,6 +1163,7 @@
                 P(c, { type: 'static' }, { name: 'Версия' }, { onRender: label(function () { return 'Версия: ' + VERSION; }) });
                 P(c, { type: 'static' }, { name: 'Автор' }, { onRender: label(function () { return 'Сделано ' + AUTHOR; }) });
                 P(c, { type: 'button' }, { name: 'Диагностика', description: 'Проверить, почему что-то не загружается' }, { onChange: runDiagnostics });
+                P(c, { type: 'button' }, { name: 'Логи для поддержки', description: 'Снять и передать логи с ТВ, телефона или браузера (токены скрываются)' }, { onChange: showLogs });
                 P(c, { type: 'button' }, { name: 'Мы в Telegram', description: 'Вопросы и новости: @' + TG }, { onChange: showTelegram });
                 P(c, { type: 'button' }, { name: 'Что нового' }, { onChange: showChangelog });
                 P(c, { name: K.stats, type: 'trigger', default: true }, { name: 'Анонимная статистика', description: 'Собирать ли анонимную статистику для улучшения работы плагина' });
@@ -968,6 +1188,7 @@
     var readyP = null;
     window.FusionIptv = {
         stat: stat,
+        bindFit: bindFit,
         configured: function () { return !!Lampa.Storage.get(K.url, ''); },
         // плейлист и EPG загружаются, даже если экран IPTV ещё не открывали
         ready: function () {
@@ -1003,6 +1224,18 @@
     };
 
     function add() {
+        var pf = Lampa.Platform;
+        log('init', NAME + ' ' + VERSION + ' plat=' + (pf && pf.current ? pf.current() : '?') + ' tv=' + !!(pf && pf.tv && pf.tv()) +
+            ' fetch=' + (typeof window.fetch === 'function') + ' stream=' + (typeof window.ReadableStream !== 'undefined') + ' gz=' + (typeof window.DecompressionStream !== 'undefined'));
+        var errCnt = 0;
+        if (window.addEventListener) {
+            window.addEventListener('error', function (e) {
+                if (errCnt++ < 20 && e) log('js', (e.message || 'error') + (e.filename ? ' @' + String(e.filename).split(/[?#]/)[0].split('/').pop() + ':' + (e.lineno || 0) : ''));
+            });
+            window.addEventListener('unhandledrejection', function (e) {
+                if (errCnt++ < 20 && e) log('js', 'rejection ' + String(e.reason && e.reason.message || e.reason || ''));
+            });
+        }
         addSettings();
         $('head').append('<style>' + CSS + '</style>');
         Lampa.Component.add('iptv_lite', Comp);
