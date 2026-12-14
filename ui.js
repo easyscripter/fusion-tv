@@ -16,9 +16,13 @@
         else if ((m = l.match(/^[-*]\s+(.+)/)) && CHANGELOG.length) CHANGELOG[CHANGELOG.length - 1][1].push(m[1].trim());
     });
     var NAME = 'FusionTV', VERSION = CHANGELOG.length ? CHANGELOG[0][0] : '?', AUTHOR = 'easyscripter', TG = 'fusion_iptv_plugin';
-    // страница отправки с телефона лежит рядом с плагином
-    var SENDER = (function () { try { return document.currentScript.src.replace(/[^\/]*$/, '') + 'send.html'; } catch (e) { return ''; } })();
+    // страницы отправки ссылок и получения логов лежат рядом с плагином
+    var BASE_URL = (function () { try { return document.currentScript.src.replace(/[^\/]*$/, ''); } catch (e) { return ''; } })();
+    var SENDER = BASE_URL ? BASE_URL + 'send.html' : '';
+    var LOG_PAGE = (BASE_URL || 'https://easyscripter.github.io/fusion-tv/') + 'log.html';
     var NTFY = 'https://ntfy.sh/';
+    var LOG = C.createLogger(120);
+    function log(tag, msg) { try { LOG.push(tag, msg); } catch (e) { } }
 
     var S = { channels: [], epgUrl: '', epg: {}, epgUpdated: 0, busy: false, onEpg: null, dirty: false };
 
@@ -203,6 +207,7 @@
         var url = Lampa.Storage.get(K.url, '');
         if (!url) return Promise.reject(new Error('Ссылка на плейлист не задана'));
         var seq = ++loadSeq;
+        log('playlist', 'load ' + url);
         return new Promise(function (res, rej) {
             new Lampa.Reguest().native(url, res, function (e) { rej(new Error('Не удалось загрузить плейлист' + (e && e.status ? ' [' + e.status + ']' : ''))); }, false, { dataType: 'text' });
         }).then(function (txt) {
@@ -211,8 +216,12 @@
             if (!p.channels.length) throw new Error('В плейлисте нет каналов');
             S.raw = p.channels; applyFilters();
             S.epgUrl = p.epg; S.plUpdated = Date.now(); S.plError = '';
+            var types = Object.create(null), archCnt = 0;
+            p.channels.forEach(function (c) { if (c.catchup) { archCnt++; types[c.catchup.type] = (types[c.catchup.type] || 0) + 1; } });
+            var ts = Object.keys(types).map(function (k) { return k + ':' + types[k]; }).join(', ');
+            log('playlist', 'ok ch=' + p.channels.length + ' arch=' + archCnt + (ts ? ' (' + ts + ')' : '') + (p.epg ? ' epg=' + p.epg : ''));
             return p;
-        }).catch(function (e) { if (seq === loadSeq) S.plError = String(e && e.message || e); throw e; });
+        }).catch(function (e) { var msg = String(e && e.message || e); if (seq === loadSeq) S.plError = msg; log('playlist', 'err ' + msg); throw e; });
     }
 
     // ---------- EPG ----------
@@ -233,7 +242,8 @@
         S.channels.forEach(function (c) { if (favs[key(c)]) keep[c.id || key(c)] = Math.max(archiveDaysFor(c), 1); });
         Object.keys(favs).forEach(function (k) { if (!keep[k]) keep[k] = 1; });
         var t = now(), map = Object.create(null), shown = 0, MAXCH = 700;
-        var haveKnown = Object.keys(known).length > 0;
+        var haveKnown = Object.keys(known).length > 0, epgStart = Date.now();
+        log('epg', 'load ' + url);
         Lampa.Noty.show('EPG: загрузка...');
         C.loadEpg(url, {
             fetch: window.fetch.bind(window),
@@ -261,6 +271,7 @@
             });
             map = plain;
             S.epg = map; S.epgUpdated = Date.now(); S.bounds = null;
+            log('epg', 'ok ch=' + Object.keys(map).length + ' ' + ((Date.now() - epgStart) / 1000).toFixed(1) + 's');
             Lampa.Noty.show('EPG обновлён');
             // ошибка перерисовки экрана не должна мешать сохранению и показываться как ошибка загрузки
             try { if (S.onEpg) S.onEpg(); } catch (e) { }
@@ -269,6 +280,7 @@
         }).catch(function (e) {
             map = null;
             S.epgError = String(e && e.message || e).replace(/^EPG:\s*/, '');
+            log('epg', 'err ' + S.epgError);
             Lampa.Noty.show('EPG: ' + esc(S.epgError));
         }).then(function () { S.busy = false; Lampa.Storage.set(K.epgRun, 0); });
     }
@@ -299,7 +311,7 @@
     function playLive(ch, list, arch) {
         IptvPlayer.open(ch, list, {
             progs: function (c) { return S.epg[c.id] || []; },
-            now: now, hm: hm, dayLabel: dayLabel, archiveDays: archiveDaysFor, catchupUrl: C.catchupUrl, onPlay: remember, isFav: isFav, toggleFav: toggleFav,
+            now: now, hm: hm, dayLabel: dayLabel, archiveDays: archiveDaysFor, catchupUrl: C.catchupUrl, onPlay: remember, isFav: isFav, toggleFav: toggleFav, log: log,
             // категории для гида: все, избранное и группы плейлиста в порядке плейлиста
             groups: function () {
                 var fav = arr(K.fav), by = {}, ord = {}, names = [];
@@ -898,6 +910,156 @@
         });
     }
 
+    // ---------- сбор и отправка логов (ТВ, приставки, телефоны, планшеты, браузер) ----------
+    function logRnd(n) {
+        if (window.crypto && window.crypto.getRandomValues) return rnd(n);
+        var out = '', chars = '0123456789abcdefghijklmnopqrstuvwxyz';
+        for (var i = 0; i < n; i++) out += chars.charAt(Math.floor(Math.random() * 36));
+        return out;
+    }
+
+    function postText(url, body) {
+        if (typeof window.fetch === 'function') {
+            return fetch(url, { method: 'POST', body: body }).then(function (r) {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+            });
+        }
+        return new Promise(function (res, rej) {
+            var x = new XMLHttpRequest();
+            x.open('POST', url, true);
+            x.onload = function () { if (x.status >= 200 && x.status < 300) res(); else rej(new Error('HTTP ' + x.status)); };
+            x.onerror = function () { rej(new Error('Нет сети')); };
+            x.send(body);
+        });
+    }
+
+    function tzLabel(d) {
+        var off = -d.getTimezoneOffset(), sign = off >= 0 ? '+' : '-', a = Math.abs(off);
+        return 'UTC' + sign + two(Math.floor(a / 60)) + ':' + two(a % 60);
+    }
+
+    function buildLogText() {
+        var d = new Date(), pf = Lampa.Platform;
+        var plat = pf && pf.current ? pf.current() : '?';
+        var tv = !!(pf && pf.tv && pf.tv());
+        var scr = typeof window.innerWidth === 'number' ? window.innerWidth + 'x' + window.innerHeight : '?';
+        var header = [
+            NAME + ' ' + VERSION + ' | ' + d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()) + ' (' + tzLabel(d) + ')',
+            'Platform: ' + plat + ', tv=' + tv + ', screen=' + scr + ', player_iptv=' + (Lampa.Storage.field ? Lampa.Storage.field('player_iptv') : '?') + ', arch=' + Lampa.Storage.get(K.arch, 'auto'),
+            'UA: ' + (typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent.slice(0, 200) : '?')
+        ];
+        diagnostics().forEach(function (row) { header.push(row[0] + ': ' + row[1]); });
+        return LOG.format(header);
+    }
+
+    function copyText(text) {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(text).then(function () { Lampa.Noty.show('Логи скопированы'); }, function () { copyFallback(text); });
+        } else copyFallback(text);
+    }
+
+    function copyFallback(text) {
+        try {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+            document.body.appendChild(ta);
+            ta.focus(); ta.select();
+            var ok = document.execCommand && document.execCommand('copy');
+            document.body.removeChild(ta);
+            Lampa.Noty.show(ok ? 'Логи скопированы' : 'Копирование недоступно на этом устройстве — используйте QR');
+        } catch (e) { Lampa.Noty.show('Копирование недоступно — используйте QR'); }
+    }
+
+    function downloadLog(text) {
+        try {
+            var d = new Date();
+            var name = 'fusiontv-log-' + d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + '-' + two(d.getHours()) + two(d.getMinutes()) + '.txt';
+            var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+            var url = window.URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url; a.download = name;
+            document.body.appendChild(a); a.click();
+            document.body.removeChild(a);
+            setTimeout(function () { try { window.URL.revokeObjectURL(url); } catch (e) { } }, 5000);
+            Lampa.Noty.show('Файл ' + name + ' скачан');
+        } catch (e) { Lampa.Noty.show('Скачивание недоступно — используйте QR'); }
+    }
+
+    var logBusy = false;
+    function sendLogsQr(back) {
+        if (logBusy) return;
+        logBusy = true;
+        var text = buildLogText(), chunks = C.chunkText(text, 3200);
+        var topic = 'lampa-log-' + logRnd(20);
+        Lampa.Noty.show('Отправка логов...');
+        var i = 0;
+        (function next() {
+            if (i >= chunks.length) {
+                logBusy = false;
+                var link = LOG_PAGE + '#' + topic;
+                var q = QR(0, 'M'); q.addData(link); q.make();
+                var box = $('<div style="text-align:center"></div>');
+                box.append($('<div style="display:inline-block;width:32vh;background:#fff;padding:12px;border-radius:8px"></div>').html(q.createSvgTag({ margin: 0, scalable: true }).replace('<svg', '<svg style="display:block;height:auto"')));
+                box.append('<div style="margin-top:1em">Отсканируйте QR телефоном: откроется страница с логом (токены скрыты), его можно скопировать или скачать и прислать в @' + TG + '</div>');
+                box.append($('<div style="margin-top:.5em;font-size:.9em;opacity:.75;word-break:break-all"></div>').text(topic));
+                var pf = Lampa.Platform;
+                var params = { title: 'Логи ' + NAME + ' ' + VERSION, html: box, size: 'small', buttons_position: 'outside', onBack: function () { Lampa.Modal.close(); back(); } };
+                if (!(pf && pf.tv && pf.tv())) params.buttons = [{
+                    name: 'Открыть страницу лога',
+                    onSelect: function () {
+                        if (pf && pf.is && pf.is('android') && Lampa.Android && Lampa.Android.openBrowser) Lampa.Android.openBrowser(link);
+                        else window.open(link, '_blank');
+                    }
+                }];
+                Lampa.Modal.open(params);
+                return;
+            }
+            postText(NTFY + topic, chunks[i++]).then(next, function (e) {
+                logBusy = false;
+                Lampa.Noty.show('Не удалось отправить логи: ' + esc(String(e && e.message || e)));
+                back();
+            });
+        })();
+    }
+
+    function showLogsScreen(back) {
+        var lines = buildLogText().split('\n');
+        var box = $('<div></div>');
+        lines.forEach(function (ln) {
+            if (!ln) return;
+            box.append($('<div class="iptvl-diag selector" style="font-size:.9em;word-break:break-all"></div>').text(ln));
+        });
+        Lampa.Modal.open({ title: 'Логи ' + NAME + ' (' + LOG.list().length + ')', html: box, size: 'medium', onBack: function () { Lampa.Modal.close(); back(); } });
+    }
+
+    function showLogs() {
+        var pf = Lampa.Platform, isTv = !!(pf && pf.tv && pf.tv());
+        var items = [
+            { title: 'Получить на телефон (QR-код)', act: 'qr' },
+            { title: 'Посмотреть на экране (' + LOG.list().length + ' записей)', act: 'view' }
+        ];
+        if (!isTv) items.push({ title: 'Скопировать в буфер', act: 'copy' });
+        if (!isTv && typeof Blob !== 'undefined' && window.URL && typeof window.URL.createObjectURL === 'function') {
+            items.push({ title: 'Скачать файл (.txt)', act: 'dl' });
+        }
+        items.push({ title: 'Очистить логи', act: 'clear' });
+        var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
+        var back = function () { if (prev) Lampa.Controller.toggle(prev); };
+        Lampa.Select.show({
+            title: 'Логи ' + NAME,
+            items: items,
+            onBack: back,
+            onSelect: function (a) {
+                if (a.act === 'qr') sendLogsQr(back);
+                else if (a.act === 'view') showLogsScreen(back);
+                else if (a.act === 'copy') { copyText(buildLogText()); back(); }
+                else if (a.act === 'dl') { downloadLog(buildLogText()); back(); }
+                else { LOG.clear(); Lampa.Noty.show('Логи очищены'); back(); }
+            }
+        });
+    }
+
     function addSettings() {
         var C0 = 'iptv_lite', api = Lampa.SettingsApi;
         if (!api) return;
@@ -944,6 +1106,7 @@
                 P(c, { type: 'static' }, { name: 'Версия' }, { onRender: label(function () { return 'Версия: ' + VERSION; }) });
                 P(c, { type: 'static' }, { name: 'Автор' }, { onRender: label(function () { return 'Сделано ' + AUTHOR; }) });
                 P(c, { type: 'button' }, { name: 'Диагностика', description: 'Проверить, почему что-то не загружается' }, { onChange: runDiagnostics });
+                P(c, { type: 'button' }, { name: 'Логи для поддержки', description: 'Снять и передать логи с ТВ, телефона или браузера (токены скрываются)' }, { onChange: showLogs });
                 P(c, { type: 'button' }, { name: 'Мы в Telegram', description: 'Вопросы и новости: @' + TG }, { onChange: showTelegram });
                 P(c, { type: 'button' }, { name: 'Что нового' }, { onChange: showChangelog });
                 P(c, { name: K.stats, type: 'trigger', default: true }, { name: 'Анонимная статистика', description: 'Собирать ли анонимную статистику для улучшения работы плагина' });
@@ -1003,6 +1166,18 @@
     };
 
     function add() {
+        var pf = Lampa.Platform;
+        log('init', NAME + ' ' + VERSION + ' plat=' + (pf && pf.current ? pf.current() : '?') + ' tv=' + !!(pf && pf.tv && pf.tv()) +
+            ' fetch=' + (typeof window.fetch === 'function') + ' stream=' + (typeof window.ReadableStream !== 'undefined') + ' gz=' + (typeof window.DecompressionStream !== 'undefined'));
+        var errCnt = 0;
+        if (window.addEventListener) {
+            window.addEventListener('error', function (e) {
+                if (errCnt++ < 20 && e) log('js', (e.message || 'error') + (e.filename ? ' @' + String(e.filename).split('/').pop() + ':' + (e.lineno || 0) : ''));
+            });
+            window.addEventListener('unhandledrejection', function (e) {
+                if (errCnt++ < 20 && e) log('js', 'rejection ' + String(e.reason && e.reason.message || e.reason || ''));
+            });
+        }
         addSettings();
         $('head').append('<style>' + CSS + '</style>');
         Lampa.Component.add('iptv_lite', Comp);

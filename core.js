@@ -348,7 +348,74 @@
         });
     }
 
-    var api = { stat: stat, diagnose: diagnose, parseM3U: parseM3U, catchupUrl: catchupUrl, loadEpg: loadEpg, xmltvTime: xmltvTime, groupInfo: groupInfo };
+    // Маскировка токенов, логинов и паролей в URL перед записью/отправкой лога.
+    function sanitizeUrl(text) {
+        return String(text == null ? '' : text).replace(/https?:\/\/[^\s"'<>]+/gi, function (u) {
+            u = u.replace(/^(https?:\/\/)[^/\s@]+@/i, '$1***@');
+            u = u.replace(/([?&](?:token|key|api_key|apikey|pass|password|pwd|auth|hash|sig|sign|secret|user|username|login|sid|session|u|p)=)[^&#]*/gi, '$1***');
+            u = u.replace(/(\/(?:live|timeshift)\/)[^/?#]+\/[^/?#]+(\/)/i, '$1***/***$2');
+            var sp = splitQuery(u), base = sp.base, proto = base.indexOf('://'), p0 = proto < 0 ? -1 : base.indexOf('/', proto + 3);
+            if (p0 >= 0) {
+                var host = base.slice(0, p0), segs = base.slice(p0 + 1).split('/');
+                for (var i = 0; i < segs.length; i++) {
+                    var s = segs[i];
+                    if (s.length >= 10 && /^[A-Za-z0-9_-]+$/.test(s) && !/^(?:archive-|index-|mono-|timeshift|dvr-|ch\d+$)/i.test(s)) segs[i] = '***';
+                }
+                base = host + '/' + segs.join('/');
+            }
+            return base + sp.qs;
+        });
+    }
+
+    function utf8Len(s) {
+        var n = 0, i, c;
+        for (i = 0; i < s.length; i++) {
+            c = s.charCodeAt(i);
+            if (c < 0x80) n += 1;
+            else if (c < 0x800) n += 2;
+            else if (c >= 0xD800 && c <= 0xDBFF) { n += 4; i++; }
+            else n += 3;
+        }
+        return n;
+    }
+
+    // Нарезка текста по строкам на куски не больше maxBytes в UTF-8 (для лимита 4 КБ в ntfy.sh).
+    function chunkText(text, maxBytes) {
+        maxBytes = maxBytes || 3200;
+        var lines = String(text || '').split('\n'), out = [], cur = '', curB = 0;
+        for (var i = 0; i < lines.length; i++) {
+            var ln = lines[i], lb = utf8Len(ln);
+            if (lb > maxBytes) { ln = cut(ln, Math.floor(maxBytes / 3)); lb = utf8Len(ln); }
+            if (cur && curB + 1 + lb > maxBytes) { out.push(cur); cur = ln; curB = lb; }
+            else { cur = cur ? cur + '\n' + ln : ln; curB = cur ? (curB ? curB + 1 + lb : lb) : 0; }
+        }
+        if (cur) out.push(cur);
+        return out;
+    }
+
+    // Кольцевой буфер логов фиксированного размера: не растёт в памяти на слабых ТВ.
+    function createLogger(max) {
+        max = max > 0 ? max : 120;
+        var entries = [];
+        return {
+            push: function (tag, msg) {
+                entries.push({ t: Math.floor(Date.now() / 1000), tag: String(tag || 'app'), msg: sanitizeUrl(cut(String(msg == null ? '' : msg), 240)) });
+                if (entries.length > max) entries.shift();
+            },
+            list: function () { return entries.slice(); },
+            clear: function () { entries.length = 0; },
+            format: function (header) {
+                var out = Array.isArray(header) && header.length ? header.slice().concat(['']) : [];
+                for (var i = 0; i < entries.length; i++) {
+                    var e = entries[i], d = new Date(e.t * 1000);
+                    out.push(pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()) + ' [' + e.tag + '] ' + e.msg);
+                }
+                return out.join('\n');
+            }
+        };
+    }
+
+    var api = { stat: stat, diagnose: diagnose, parseM3U: parseM3U, catchupUrl: catchupUrl, loadEpg: loadEpg, xmltvTime: xmltvTime, groupInfo: groupInfo, sanitizeUrl: sanitizeUrl, chunkText: chunkText, createLogger: createLogger };
     if (typeof module !== 'undefined') module.exports = api;
     else root.IptvCore = api;
 })(typeof window !== 'undefined' ? window : this);

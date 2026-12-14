@@ -193,6 +193,35 @@ assert.deepStrictEqual(stat('installed', 2027, 1, 8), ['installed/day', 'install
     assert.ok(bad.has('Совет'));
     assert.ok(!diag({ menu: [{ name: 'S', loaded: true, found: true }] }).has('Совет'));
     assert.strictEqual(C.diagnose({ menu: [{}, {}], playlist: {}, epg: {}, missing: [], plugins: [] }).length, 6);
+
+    // логи: маскировка секретов в URL, кольцевой буфер, нарезка под лимит UTF-8 (ntfy.sh)
+    assert.strictEqual(C.sanitizeUrl('load https://hls.gd/pl/41/brmnf6c73bhw/playlist.m3u8'), 'load https://hls.gd/pl/41/***/playlist.m3u8');
+    assert.strictEqual(C.sanitizeUrl('https://ru3.hls.gd/ch001/mono.m3u8?token=secret123&utc=100&lutc=200'), 'https://ru3.hls.gd/ch001/mono.m3u8?token=***&utc=100&lutc=200');
+    assert.strictEqual(C.sanitizeUrl('http://user:pass@s:8080/live/myu/myp/123.m3u8'), 'http://***@s:8080/live/***/***/123.m3u8');
+    assert.strictEqual(C.sanitizeUrl('http://s:8080/timeshift/myu/myp/60/2026-12-14:04-30/123.ts'), 'http://s:8080/timeshift/***/***/60/2026-12-14:04-30/123.ts');
+    assert.strictEqual(C.sanitizeUrl('http://s/ch/archive-1700000000-3600.m3u8?key=abc'), 'http://s/ch/archive-1700000000-3600.m3u8?key=***');
+    assert.strictEqual(C.sanitizeUrl('http://s/ch/timeshift_abs-1700000000.ts?auth=xyz'), 'http://s/ch/timeshift_abs-1700000000.ts?auth=***');
+
+    const lg = C.createLogger(3);
+    lg.push('a', 'one https://h/x?token=sec');
+    lg.push('b', 'two');
+    lg.push('c', 'three');
+    lg.push('d', 'four');
+    assert.strictEqual(lg.list().length, 3);
+    assert.deepStrictEqual(lg.list().map(e => e.tag), ['b', 'c', 'd']);
+    const fmt = lg.format(['HDR 1', 'HDR 2']);
+    assert.ok(fmt.startsWith('HDR 1\nHDR 2\n\n'));
+    assert.ok(fmt.includes('[d] four'));
+    lg.push('e', 'url https://h/x?token=sec');
+    assert.ok(!lg.format().includes('sec') && lg.format().includes('token=***'));
+    lg.clear();
+    assert.strictEqual(lg.list().length, 0);
+
+    const bigLog = Array.from({ length: 40 }, (_, i) => '10:00:' + String(i).padStart(2, '0') + ' [player] Кириллица и https://s/ch/mono.m3u8?token=***').join('\n');
+    const chunks = C.chunkText(bigLog, 500);
+    assert.ok(chunks.length > 2);
+    chunks.forEach(ch => assert.ok(Buffer.byteLength(ch, 'utf8') <= 500));
+    assert.strictEqual(chunks.join('\n'), bigLog);
     console.log('synthetic ok');
 
     // --- живые данные, если дана ссылка ---

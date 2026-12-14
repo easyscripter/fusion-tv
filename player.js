@@ -267,11 +267,14 @@ window.IptvPlayer = (function () {
     }
 
     // ───── воспроизведение и переключение ─────
+    function plog(msg) { if (st && st.env && st.env.log) st.env.log('player', msg); }
     // auto — повтор после ошибки: счётчик попыток не сбрасывается
     function start(auto) {
         var ch = cur(), ar = st.arch, url = ar ? st.env.catchupUrl(ch, ar[0], ar[1]) : ch.url;
         var item = { url: url, title: ar ? ch.name + ' — ' + ar[2] : ch.name, thumbnail: ch.logo, iptv: true, tv: true };
         if (ar) item.need_check_live_stream = true;
+        var mode = ar ? 'archive(' + (ch.catchup ? ch.catchup.type + ',' + ch.catchup.days + 'd' : 'none') + ' ' + ar[0] + '-' + ar[1] + ')' : 'live';
+        plog((auto ? 'retry#' + st.retry + ' ' : '') + mode + ' [' + (ch.id || '-') + '] ' + ch.name + ' -> ' + url);
         clearTimeout(st.retryTimer); st.retryTimer = null;
         if (!auto) { st.retry = 0; st.wait = false; }
         st.error = false; st.paused = false; st.tracks = []; st.subs = []; st.q = '';
@@ -528,7 +531,11 @@ window.IptvPlayer = (function () {
 
     // ───── события видео ─────
     function onError(e) {
-        if (!st || st.retryTimer || (e && e.fatal === false)) return;   // нефатальные сбои hls Лампа переживает сама
+        if (!st) return;
+        var detail = e ? (e.message || e.error || e.type || (e.code != null ? 'code ' + e.code : '')) : '';
+        if (e && e.fatal === false) { plog('warn(non-fatal) ' + detail); return; } // нефатальные сбои hls Лампа переживает сама
+        if (st.retryTimer) return;
+        plog('error retry=' + st.retry + '/' + RETRIES + (detail ? ' ' + detail : ''));
         if (st.retry < RETRIES) {
             st.retry++; st.wait = true;
             st.retryTimer = setTimeout(function () { if (st) start(true); }, RETRY_MS);
@@ -536,13 +543,20 @@ window.IptvPlayer = (function () {
         showInfo(true);
     }
     function onLoaded() { if (st) { st.wait = false; st.retry = 0; } }
-    function onSize(e) { if (st && e && e.width) { st.q = qualText(e.width, e.height); onLoaded(); if (st.shown) renderInfo(); } }
+    function onSize(e) {
+        if (st && e && e.width) {
+            var q = qualText(e.width, e.height);
+            if (st.q !== q) plog('video ' + q);
+            st.q = q; onLoaded(); if (st.shown) renderInfo();
+        }
+    }
     // архивная передача закончилась: идём к следующей из архива, а если она уже в эфире — в эфир
     function onEnded() {
         if (!st || !st.arch) return;
         var a = progs(), nx = pick(a, curI(a) + 1), t = st.env.now();
         if (!nx || nx[0] > t) return;
         st.arch = nx[1] <= t ? (canArchive(cur(), nx) ? nx : null) : null;
+        plog('ended -> ' + (st.arch ? 'next archive' : 'live'));
         start(); showInfo(true);
     }
 

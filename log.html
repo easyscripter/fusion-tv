@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Логи FusionTV</title>
+<style>
+body{font:15px/1.45 system-ui,-apple-system,sans-serif;margin:0;padding:18px;background:#111;color:#eee;max-width:760px}
+h2{margin:0 0 10px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+button,a.btn{flex:1 1 140px;padding:12px 14px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-size:15px;text-align:center;text-decoration:none;cursor:pointer;box-sizing:border-box}
+button.sec,a.sec{background:#2a2d34}
+button:disabled{opacity:.45;cursor:default}
+#s{margin:8px 0 12px;color:#9ca3af;min-height:1.4em}
+pre{margin:0;padding:12px;border-radius:8px;background:#1a1c20;border:1px solid #2e323a;overflow:auto;max-height:65vh;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word}
+</style></head><body>
+<h2>FusionTV: логи устройства</h2>
+<div id="s">Загрузка логов...</div>
+<div class="row">
+  <button id="copy" disabled>Скопировать</button>
+  <button id="dl" class="sec" disabled>Скачать .txt</button>
+  <button id="share" class="sec" style="display:none">Поделиться</button>
+  <a class="btn sec" href="https://t.me/fusion_iptv_plugin" target="_blank" rel="noopener">Telegram @fusion_iptv_plugin</a>
+</div>
+<pre id="out"></pre>
+<script>
+(function () {
+    var topic = location.hash.slice(1);
+    var s = document.getElementById('s'), out = document.getElementById('out');
+    var bCopy = document.getElementById('copy'), bDl = document.getElementById('dl'), bShare = document.getElementById('share');
+    var logText = '';
+
+    function showErr(msg) { s.textContent = msg; }
+    function loadText(url, ok, fail) {
+        if (typeof window.fetch === 'function') {
+            fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(ok, fail);
+            return;
+        }
+        var x = new XMLHttpRequest();
+        x.open('GET', url, true);
+        x.onload = function () { if (x.status >= 200 && x.status < 300) ok(x.responseText); else fail(new Error('HTTP ' + x.status)); };
+        x.onerror = function () { fail(new Error('Нет связи')); };
+        x.send();
+    }
+
+    if (!/^lampa-log-[a-z0-9]+$/.test(topic)) {
+        showErr('Откройте эту страницу по QR-коду из раздела «О плагине → Логи для поддержки» в FusionTV.');
+        return;
+    }
+
+    loadText('https://ntfy.sh/' + topic + '/json?poll=1&since=all', function (txt) {
+        var parts = [];
+        txt.split('\n').forEach(function (l) {
+            if (!l) return;
+            try { var m = JSON.parse(l); if (m.event === 'message' && typeof m.message === 'string') parts.push(m.message); } catch (e) { }
+        });
+        if (!parts.length) {
+            showErr('Логи не найдены (срок хранения 12 часов или отправка ещё не завершилась). Обновите страницу.');
+            return;
+        }
+        logText = parts.join('\n');
+        out.textContent = logText;
+        s.textContent = 'Готово (' + logText.split('\n').length + ' строк). Токены и пароли автоматически скрыты.';
+        bCopy.disabled = false;
+        bDl.disabled = false;
+        if (navigator.share) bShare.style.display = '';
+    }, function (e) {
+        showErr('Ошибка загрузки с ntfy.sh: ' + (e && e.message || e));
+    });
+
+    bCopy.onclick = function () {
+        if (!logText) return;
+        function fallback() {
+            var ta = document.createElement('textarea');
+            ta.value = logText;
+            document.body.appendChild(ta);
+            ta.select();
+            var ok = document.execCommand && document.execCommand('copy');
+            document.body.removeChild(ta);
+            s.textContent = ok ? 'Логи скопированы — вставьте их в сообщение в Telegram' : 'Выделите текст ниже вручную';
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(logText).then(function () { s.textContent = 'Логи скопированы — вставьте их в сообщение в Telegram'; }, fallback);
+        } else fallback();
+    };
+
+    bDl.onclick = function () {
+        if (!logText) return;
+        var blob = new Blob([logText], { type: 'text/plain;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url; a.download = 'fusiontv-log.txt';
+        document.body.appendChild(a); a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+    };
+
+    bShare.onclick = function () {
+        if (!logText || !navigator.share) return;
+        navigator.share({ title: 'Логи FusionTV', text: logText }).catch(function () { });
+    };
+})();
+</script></body></html>
