@@ -27,6 +27,52 @@ assert.strictEqual(C.catchupUrl(a, 100, 200, 300), 'http://h/ch1/mono.m3u8?token
 assert.strictEqual(C.catchupUrl(b, 100, 200, 300), 'http://h/ch2.m3u8?s=100&e=200');
 assert.strictEqual(C.catchupUrl({ url: 'u', catchup: null }, 1, 2), '');
 
+// timeshift="7" (hls.gd), flussonic, flussonic-ts, xc, append с существующим query, относительный/пустой default, даты и шапка #EXTM3U
+const archPl = C.parseM3U([
+    '#EXTM3U catchup="flussonic" catchup-days="5"',
+    '#EXTINF:0 tvg-id="c1" timeshift="7", HlsGd',
+    'https://ru3.hls.gd/ch001/mono.m3u8?token=tok',
+    '#EXTINF:0 tvg-id="c2", InheritFlussonic',
+    'http://s/ch/index.m3u8?token=t',
+    '#EXTINF:0 tvg-id="c3" catchup="Flussonic" catchup-days="3", FlussonicVideo',
+    'http://s/ch/video.m3u8?token=t',
+    '#EXTINF:0 tvg-id="c4" catchup="flussonic-ts" catchup-days="3", FlussonicTs',
+    'http://s/ch/mpegts?token=t',
+    '#EXTINF:0 tvg-id="c5" catchup="xc" catchup-days="3", Xc',
+    'http://s:8080/live/user/pass/12345.m3u8',
+    '#EXTINF:0 tvg-id="c6" catchup="append" catchup-source="?utc=${start}&lutc=${timestamp}" catchup-days="3", AppendQ',
+    'http://s/ch/mono.m3u8?token=t',
+    '#EXTINF:0 tvg-id="c7" catchup="default" catchup-source="archive-${start}-${duration}.m3u8" catchup-days="3", RelSrc',
+    'http://s/ch/mono.m3u8?token=t',
+    '#EXTINF:0 tvg-id="c8" catchup="default" catchup-source="http://s/a/${(b)Y}-${(b)m}-${(b)d}/${(b)H}-${(b)M}-${(e)H}.m3u8" catchup-days="3", DateTpl',
+    'http://s/ch/live.m3u8',
+    '#EXTINF:0 tvg-id="c9" catchup="default" catchup-days="3", EmptyDefault',
+    'http://s/ch/live.m3u8',
+    '#EXTINF:0 tvg-id="c10" timeshift="0", NoArch',
+    'http://s/ch/live.m3u8',
+    '#EXTINF:0 tvg-id="c11" catchup-type=shift timeshift=4, Unquoted',
+    'http://s/ch/live.m3u8'
+].join('\n'));
+const tStart = Date.UTC(2026, 11, 14, 4, 30, 0) / 1000;
+const tEnd = tStart + 3600;
+const tNow = tStart + 7200;
+const byId = Object.fromEntries(archPl.channels.map(c => [c.id, c]));
+// c1 наследует hType=flussonic из шапки, но проверим отдельно плейлист без catchup в шапке (как у hls.gd)
+const hlsGd = C.parseM3U('#EXTM3U url-tvg="https://epg.team/3.1.xml.gz"\n#EXTINF:0 tvg-id="ch001" timeshift="7", Первый HD\nhttps://ru3.hls.gd/ch001/mono.m3u8?token=tok').channels[0];
+assert.deepStrictEqual(hlsGd.catchup, { type: 'shift', source: '', days: 7 });
+assert.strictEqual(C.catchupUrl(hlsGd, tStart, tEnd, tNow), 'https://ru3.hls.gd/ch001/mono.m3u8?token=tok&utc=' + tStart + '&lutc=' + tNow);
+assert.strictEqual(C.catchupUrl(byId.c1, tStart, tEnd, tNow), 'https://ru3.hls.gd/ch001/mono-' + tStart + '-3600.m3u8?token=tok');
+assert.strictEqual(C.catchupUrl(byId.c2, tStart, tEnd, tNow), 'http://s/ch/index-' + tStart + '-3600.m3u8?token=t');
+assert.strictEqual(C.catchupUrl(byId.c3, tStart, tEnd, tNow), 'http://s/ch/archive-' + tStart + '-3600.m3u8?token=t');
+assert.strictEqual(C.catchupUrl(byId.c4, tStart, tEnd, tNow), 'http://s/ch/timeshift_abs-' + tStart + '.ts?token=t');
+assert.strictEqual(C.catchupUrl(byId.c5, tStart, tEnd, tNow), 'http://s:8080/timeshift/user/pass/60/2026-12-14:04-30/12345.m3u8');
+assert.strictEqual(C.catchupUrl(byId.c6, tStart, tEnd, tNow), 'http://s/ch/mono.m3u8?token=t&utc=' + tStart + '&lutc=' + tNow);
+assert.strictEqual(C.catchupUrl(byId.c7, tStart, tEnd, tNow), 'http://s/ch/archive-' + tStart + '-3600.m3u8?token=t');
+assert.strictEqual(C.catchupUrl(byId.c8, tStart, tEnd, tNow), 'http://s/a/2026-12-14/04-30-05.m3u8');
+assert.strictEqual(C.catchupUrl(byId.c9, tStart, tEnd, tNow), 'http://s/ch/live.m3u8?utc=' + tStart + '&lutc=' + tNow);
+assert.strictEqual(byId.c10.catchup, null);
+assert.deepStrictEqual(byId.c11.catchup, { type: 'shift', source: '', days: 4 });
+
 // --- время XMLTV ---
 assert.strictEqual(C.xmltvTime('20261129123445 +0000'), Date.UTC(2026, 10, 29, 12, 34, 45) / 1000);
 assert.strictEqual(C.xmltvTime('20261129153445 +0300'), C.xmltvTime('20261129123445 +0000'));

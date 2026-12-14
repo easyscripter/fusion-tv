@@ -2301,12 +2301,12 @@ window.IptvChangelog = "# Что нового в FusionTV\n\nНовую верс
 // Ядро IPTV-плагина без привязки к Лампе: парсер M3U, ссылки архива, потоковый разбор XMLTV.
 // Работает и в браузере (window.IptvCore), и в node (module.exports).
 (function (root) {
-    var ATTR = /([\w-]+)="([^"]*)"/g;
+    var ATTR = /([\w-]+)=(?:"([^"]*)"|'([^']*)'|([^\s,"'>]+))/g;
 
     function attrs(s) {
         var o = {}, m;
         ATTR.lastIndex = 0;
-        while ((m = ATTR.exec(s))) o[m[1].toLowerCase()] = m[2];
+        while ((m = ATTR.exec(s))) o[m[1].toLowerCase()] = m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : m[4]);
         return o;
     }
 
@@ -2320,6 +2320,9 @@ window.IptvChangelog = "# Что нового в FusionTV\n\nНовую верс
         var lines = text.split(/\r?\n/);
         if (lines[0].replace(/^﻿/, '').indexOf('#EXTM3U') !== 0) throw new Error('Playlist is not valid');
         var head = attrs(lines[0]);
+        var hType = (head.catchup || head['catchup-type'] || '').toLowerCase();
+        var hSrc = head['catchup-source'] || '';
+        var hDays = +head['catchup-days'] || +head['tvg-rec'] || +head.timeshift || 0;
         var out = { epg: (head['url-tvg'] || head['x-tvg-url'] || '').split(',')[0], channels: [] };
         var cur = null;
 
@@ -2327,15 +2330,21 @@ window.IptvChangelog = "# Что нового в FusionTV\n\nНовую верс
             var l = lines[i].trim();
             if (!l) continue;
             if (l.indexOf('#EXTINF') === 0) {
-                var a = attrs(l), c = /,([^,"]*)$/.exec(l);
-                var days = +a['catchup-days'] || +a['tvg-rec'] || 0;
+                var c = /,([^,"]*)$/.exec(l);
+                var a = attrs(c ? l.slice(0, c.index) : l);
+                var hasDays = ('catchup-days' in a) || ('tvg-rec' in a) || ('timeshift' in a);
+                var days = hasDays ? (+a['catchup-days'] || +a['tvg-rec'] || +a.timeshift || 0) : hDays;
+                var cType = (a.catchup || a['catchup-type'] || hType || '').toLowerCase();
+                var cSrc = ('catchup-source' in a) ? a['catchup-source'] : hSrc;
+                if (!days && !hasDays && (cType || cSrc)) days = 7;
+                if (cType === 'none') days = 0;
                 cur = {
                     id: a['tvg-id'] || '',
                     name: ((c && c[1]) || a['tvg-name'] || '').trim(),
                     logo: /^https?:/.test(a['tvg-logo'] || '') ? a['tvg-logo'] : '',
                     group: a['group-title'] || '',
-                    // tvg-rec без catchup-source у tvteam означает архив в виде ?utc=&lutc=
-                    catchup: days ? { type: a.catchup || (a['catchup-source'] ? 'default' : 'shift'), source: a['catchup-source'] || '', days: days } : null
+                    // tvg-rec/timeshift без catchup-source означает архив в виде ?utc=&lutc=
+                    catchup: days > 0 ? { type: cType || (cSrc ? 'default' : 'shift'), source: cSrc || '', days: days } : null
                 };
             } else if (cur && l.indexOf('#EXTGRP:') === 0) {
                 if (!cur.group) cur.group = l.slice(8);
@@ -2363,21 +2372,111 @@ window.IptvChangelog = "# Что нового в FusionTV\n\nНовую верс
         return out;
     }
 
-    // start/end — секунды unix. shortcut: flussonic/xc-шаблоны не разбираем, добавить когда появится провайдер с ними.
+    function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+    function joinQuery(url, q) {
+        var sep = url.indexOf('?') < 0 ? '?' : '&';
+        if (q.charAt(0) === '?' || q.charAt(0) === '&') return url + sep + q.slice(1);
+        return url + q;
+    }
+
+    function datePart(ts, f) {
+        var d = new Date(ts * 1000);
+        if (f === 'Y') return String(d.getUTCFullYear());
+        if (f === 'm') return pad2(d.getUTCMonth() + 1);
+        if (f === 'd') return pad2(d.getUTCDate());
+        if (f === 'H') return pad2(d.getUTCHours());
+        if (f === 'M') return pad2(d.getUTCMinutes());
+        if (f === 'S') return pad2(d.getUTCSeconds());
+        return '';
+    }
+
+    function expandCatchup(tpl, start, end, now) {
+        var dur = Math.max(1, end - start), off = Math.max(0, now - start);
+        var map = {
+            start: start, utc: start, utcstart: start, begin: start,
+            end: end, utcend: end, stop: end,
+            duration: dur, dur: dur,
+            timestamp: now, lutc: now, now: now,
+            offset: off
+        };
+        return tpl.replace(/\$\{(\([ben]\)[YmdHMS]|\w+)\}|\{(\([ben]\)[YmdHMS]|\w+)\}/g, function (m, a, b) {
+            var k = a || b;
+            if (k.charAt(0) === '(') {
+                var w = k.charAt(1);
+                return datePart(w === 'e' ? end : w === 'n' ? now : start, k.charAt(3));
+            }
+            if (k.length === 1 && 'YmdHMS'.indexOf(k) >= 0) return datePart(start, k);
+            var low = k.toLowerCase();
+            return low in map ? map[low] : m;
+        });
+    }
+
+    function resolveRelative(baseUrl, rel) {
+        if (/^https?:\/\//i.test(rel)) return rel;
+        if (rel.charAt(0) === '?' || rel.charAt(0) === '&') return joinQuery(baseUrl, rel);
+        var qIdx = baseUrl.indexOf('?');
+        var pathPart = qIdx < 0 ? baseUrl : baseUrl.slice(0, qIdx);
+        var qs = qIdx < 0 ? '' : baseUrl.slice(qIdx);
+        var res;
+        if (rel.charAt(0) === '/') {
+            var orig = /^https?:\/\/[^/]+/i.exec(pathPart);
+            res = (orig ? orig[0] : '') + rel;
+        } else {
+            res = pathPart.replace(/\/[^/]*$/, '/') + rel;
+        }
+        return qs && res.indexOf('?') < 0 ? res + qs : res;
+    }
+
+    function flussonicUrl(url, start, end, tsOnly) {
+        var dur = Math.max(1, end - start);
+        var qIdx = url.indexOf('?');
+        var base = qIdx < 0 ? url : url.slice(0, qIdx);
+        var qs = qIdx < 0 ? '' : url.slice(qIdx);
+        if (tsOnly || /\/mpegts$/i.test(base) || /\.ts$/i.test(base)) {
+            return base.replace(/\/[^/]+$/, '/timeshift_abs-' + start + '.ts') + qs;
+        }
+        if (/\/(index|mono)\.m3u8$/i.test(base)) {
+            return base.replace(/\/(index|mono)\.m3u8$/i, '/$1-' + start + '-' + dur + '.m3u8') + qs;
+        }
+        if (/\.m3u8$/i.test(base)) {
+            return base.replace(/\/[^/]+\.m3u8$/i, '/archive-' + start + '-' + dur + '.m3u8') + qs;
+        }
+        return base.replace(/\/$/, '') + '/archive-' + start + '-' + dur + '.m3u8' + qs;
+    }
+
+    function xcUrl(url, start, end, now) {
+        var m = /^(https?:\/\/[^/]+)(?:\/live)?\/([^/]+)\/([^/]+)\/(\d+)(?:\.(ts|m3u8))?(\?.*)?$/i.exec(url);
+        if (!m) return joinQuery(url, '?utc=' + start + '&lutc=' + now);
+        var durMin = Math.max(1, Math.round((end - start) / 60));
+        var stamp = datePart(start, 'Y') + '-' + datePart(start, 'm') + '-' + datePart(start, 'd') + ':' + datePart(start, 'H') + '-' + datePart(start, 'M');
+        return m[1] + '/timeshift/' + m[2] + '/' + m[3] + '/' + durMin + '/' + stamp + '/' + m[4] + '.' + (m[5] || 'ts') + (m[6] || '');
+    }
+
+    // start/end — секунды unix. Поддержка shift/timeshift, append, default, flussonic(-hls/-ts)/fs, xc.
     function catchupUrl(ch, start, end, now) {
         var c = ch.catchup;
         if (!c) return '';
         now = now || Math.floor(Date.now() / 1000);
-        if (c.type === 'shift' || c.type === 'timeshift') {
-            return ch.url + (ch.url.indexOf('?') < 0 ? '?' : '&') + 'utc=' + start + '&lutc=' + now;
+        var type = (c.type || '').toLowerCase();
+        var src = c.source ? expandCatchup(c.source, start, end, now) : '';
+        if (type === 'append') {
+            return src ? joinQuery(ch.url, src) : joinQuery(ch.url, '?utc=' + start + '&lutc=' + now);
         }
-        var map = { start: start, utc: start, end: end, utcend: end, duration: end - start, timestamp: now, lutc: now, offset: now - start };
-        var src = c.source.replace(/\$\{(\w+)\}|\{(\w+)\}/g, function (m, a, b) {
-            var k = a || b;
-            return k in map ? map[k] : m;
-        });
-        if (c.type === 'append') return ch.url + src;
-        return /^https?:/.test(src) ? src : ch.url;
+        if (type === 'shift' || type === 'timeshift') {
+            if (src) return resolveRelative(ch.url, src);
+            return joinQuery(ch.url, '?utc=' + start + '&lutc=' + now);
+        }
+        if (type === 'flussonic' || type === 'flussonic-hls' || type === 'flussonic-ts' || type === 'fs') {
+            if (src) return resolveRelative(ch.url, src);
+            return flussonicUrl(ch.url, start, end, type === 'flussonic-ts');
+        }
+        if (type === 'xc') {
+            if (src) return resolveRelative(ch.url, src);
+            return xcUrl(ch.url, start, end, now);
+        }
+        if (src) return resolveRelative(ch.url, src);
+        return joinQuery(ch.url, '?utc=' + start + '&lutc=' + now);
     }
 
     // "20261129123445 +0300" -> unix секунды
