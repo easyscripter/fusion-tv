@@ -524,14 +524,26 @@
     // прокрутка не работала без явной высоты: считаем её от верха блока до низа экрана;
     // offsetTop не зависит от transform, кэшируем последнюю высоту и троттлим resize
     function bindFit(node) {
-        var fitTimer = null, fitTimers = [], lastH = 0;
+        var fitTimer = null, orientTimer = null, fitTimers = [], lastH = 0;
+        function navBarHeight(vh) {
+            var nav = document.querySelector('.navigation-bar');
+            if (!nav || !nav.getBoundingClientRect) return 0;
+            var cs = window.getComputedStyle ? window.getComputedStyle(nav) : null;
+            if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0)) return 0;
+            var r = nav.getBoundingClientRect();
+            // вычитаем только видимую горизонтальную нижнюю панель (на iPad в альбомном режиме она вертикальная или скрыта)
+            if (r.height > 0 && r.width > r.height && r.height < vh * 0.35 && r.top >= vh * 0.5 && r.top < vh) {
+                return Math.max(0, Math.min(r.height, vh - r.top));
+            }
+            return 0;
+        }
         function fit() {
             if (!node || !document.body || !document.body.contains(node)) return;
             var top = 0, e = node;
             while (e) { top += e.offsetTop || 0; e = e.offsetParent; }
-            var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
-            var nav = document.querySelector('.navigation-bar');
-            var navH = nav ? (nav.offsetHeight || 0) : 0;
+            var vv = window.visualViewport;
+            var vh = (vv && vv.height && (!vv.scale || Math.abs(vv.scale - 1) < 0.05)) ? vv.height : window.innerHeight;
+            var navH = navBarHeight(vh);
             var h = Math.max(200, Math.floor(vh - top - navH - 8));
             if (h !== lastH) { lastH = h; node.style.height = h + 'px'; }
         }
@@ -539,15 +551,22 @@
             clearTimeout(fitTimer);
             fitTimer = setTimeout(function () { fitTimer = null; fit(); }, 80);
         }
-        $(window).on('resize orientationchange', scheduleFit);
+        function onOrient() {
+            scheduleFit();
+            clearTimeout(orientTimer);
+            // на iPadOS Safari размеры после поворота стабилизируются с задержкой
+            orientTimer = setTimeout(function () { orientTimer = null; fit(); }, 350);
+        }
+        $(window).on('resize', scheduleFit).on('orientationchange', onOrient);
         if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', scheduleFit);
         [300, 1000, 2500].forEach(function (ms) { fitTimers.push(setTimeout(fit, ms)); });
         return {
             fit: fit,
             destroy: function () {
                 clearTimeout(fitTimer);
+                clearTimeout(orientTimer);
                 fitTimers.forEach(clearTimeout);
-                $(window).off('resize orientationchange', scheduleFit);
+                $(window).off('resize', scheduleFit).off('orientationchange', onOrient);
                 if (window.visualViewport && window.visualViewport.removeEventListener) window.visualViewport.removeEventListener('resize', scheduleFit);
             }
         };
