@@ -203,21 +203,35 @@ assert.deepStrictEqual(stat('installed', 2027, 1, 8), ['installed/day', 'install
     assert.strictEqual(C.sanitizeUrl('http://s/ch/timeshift_abs-1700000000.ts?auth=xyz'), 'http://s/ch/timeshift_abs-1700000000.ts?auth=***');
     assert.strictEqual(C.sanitizeUrl('https://tv.samuray.team/thls/x1234567890/index.m3u8?device=d7b10458945165652638b7c9eb9f1247'), 'https://tv.samuray.team/thls/***/index.m3u8?device=***');
     assert.strictEqual(C.sanitizeUrl('http://chcdn.samuray.team/epg.xml.gz?q=eyJ1c2VySWQiOiJsZWQifQ.GCxq7UKxXtuhZputOQJa8z'), 'http://chcdn.samuray.team/epg.xml.gz?q=***');
+    assert.strictEqual(C.sanitizeUrl('http://chcdn.samuray.team/epg.xml.gz?q=eyJ1c2Vy%3D%2B~a/b==&x=1'), 'http://chcdn.samuray.team/epg.xml.gz?q=***&x=1');
     assert.strictEqual(C.sanitizeUrl('https://example.com/search?q=sport'), 'https://example.com/search?q=sport');
+    assert.strictEqual(C.sanitizeUrl('http://s:8080/myu/myp/12345.ts'), 'http://s:8080/***/***/12345.ts');
+    assert.strictEqual(C.sanitizeUrl('http://s:8080/myu/myp/12345.m3u8'), 'http://s:8080/***/***/12345.m3u8');
+    assert.strictEqual(C.sanitizeUrl('http://s/pl/41/12345.m3u8'), 'http://s/pl/41/12345.m3u8');
 
     const lg = C.createLogger(3);
+    assert.strictEqual(lg.size(), 0);
     lg.push('a', 'one https://h/x?token=sec');
     lg.push('b', 'two');
     lg.push('c', 'three');
     lg.push('d', 'four');
+    assert.strictEqual(lg.size(), 3);
     assert.strictEqual(lg.list().length, 3);
     assert.deepStrictEqual(lg.list().map(e => e.tag), ['b', 'c', 'd']);
-    const fmt = lg.format(['HDR 1', 'HDR 2']);
-    assert.ok(fmt.startsWith('HDR 1\nHDR 2\n\n'));
+    const fmt = lg.format(['HDR 1', 'Плейлист: err https://h/pl?token=hdrsecret&q=AbCdEfGhIjKlMnOpQrSt']);
+    assert.ok(fmt.startsWith('HDR 1\nПлейлист: err https://h/pl?token=***&q=***\n\n'));
+    assert.ok(!fmt.includes('hdrsecret') && !fmt.includes('AbCdEfGhIjKlMnOpQrSt'));
     assert.ok(fmt.includes('[d] four'));
     lg.push('e', 'url https://h/x?token=sec');
     assert.ok(!lg.format().includes('sec') && lg.format().includes('token=***'));
+    // маскировка до обрезки: длинное сообщение (>240 символов) с секретами в хвосте не должно допускать утечки
+    const pad = 'x'.repeat(205);
+    lg.push('long', pad + ' https://h/secretSegment12345/epg.xml.gz?token=tok999&q=VeryLongSignedTokenValue987654321%3D');
+    const longMsg = lg.list()[lg.size() - 1].msg;
+    assert.ok(longMsg.length <= 240);
+    assert.ok(!longMsg.includes('secretSegment12345') && !longMsg.includes('tok999') && !longMsg.includes('VeryLongSigned'));
     lg.clear();
+    assert.strictEqual(lg.size(), 0);
     assert.strictEqual(lg.list().length, 0);
 
     const bigLog = Array.from({ length: 40 }, (_, i) => '10:00:' + String(i).padStart(2, '0') + ' [player] Кириллица и https://s/ch/mono.m3u8?token=***').join('\n');

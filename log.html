@@ -83,13 +83,21 @@ pre{margin:0;padding:12px;border-radius:8px;background:#1a1c20;border:1px solid 
 
     bDl.onclick = function () {
         if (!logText) return;
-        var blob = new Blob([logText], { type: 'text/plain;charset=utf-8' });
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement('a');
-        a.href = url; a.download = 'fusiontv-log.txt';
-        document.body.appendChild(a); a.click();
-        document.body.removeChild(a);
-        setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+        try {
+            if (typeof Blob === 'undefined' || !window.URL || typeof URL.createObjectURL !== 'function') {
+                s.textContent = 'Скачивание файла не поддерживается этим браузером — используйте «Скопировать»';
+                return;
+            }
+            var blob = new Blob([logText], { type: 'text/plain;charset=utf-8' });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url; a.download = 'fusiontv-log.txt';
+            document.body.appendChild(a); a.click();
+            document.body.removeChild(a);
+            setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) { } }, 5000);
+        } catch (e) {
+            s.textContent = 'Не удалось скачать файл — используйте «Скопировать»';
+        }
     };
 
     bShare.onclick = function () {

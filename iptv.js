@@ -2313,7 +2313,7 @@ window.IptvChangelog = "# Что нового в FusionTV\n\nНовую верс
     }
 
     function xmlAttrs(s) {
-        var o = Object.create(null), m;
+        var o = {}, m;
         XML_ATTR.lastIndex = 0;
         while ((m = XML_ATTR.exec(s))) o[m[1].toLowerCase()] = m[2] !== undefined ? m[2] : m[3];
         return o;
@@ -2653,11 +2653,15 @@ window.IptvChangelog = "# Что нового в FusionTV\n\nНовую верс
         return String(text == null ? '' : text).replace(/https?:\/\/[^\s"'<>]+/gi, function (u) {
             u = u.replace(/^(https?:\/\/)[^/\s@]+@/i, '$1***@');
             u = u.replace(/([?&](?:token|key|api_key|apikey|pass|password|pwd|auth|hash|sig|sign|secret|user|username|login|sid|session|device|u|p)=)[^&#]*/gi, '$1***');
-            u = u.replace(/([?&]q=)[A-Za-z0-9_.-]{16,}/gi, '$1***');
+            u = u.replace(/([?&]q=)[^&#]{16,}/gi, '$1***');
             u = u.replace(/(\/(?:live|timeshift)\/)[^/?#]+\/[^/?#]+(\/)/i, '$1***/***$2');
             var sp = splitQuery(u), base = sp.base, proto = base.indexOf('://'), p0 = proto < 0 ? -1 : base.indexOf('/', proto + 3);
             if (p0 >= 0) {
                 var host = base.slice(0, p0), segs = base.slice(p0 + 1).split('/');
+                if (segs.length === 3 && /^\d+(?:\.(?:ts|m3u8))?$/i.test(segs[2]) && !/^(?:pl|live|timeshift|hls|thls|epg|api|v\d+)$/i.test(segs[0])) {
+                    segs[0] = '***';
+                    segs[1] = '***';
+                }
                 for (var i = 0; i < segs.length; i++) {
                     var s = segs[i];
                     if (s.length >= 10 && /^[A-Za-z0-9_-]+$/.test(s) && !/^(?:archive-|index-|mono-|timeshift|dvr-|ch\d+$)/i.test(s)) segs[i] = '***';
@@ -2700,13 +2704,18 @@ window.IptvChangelog = "# Что нового в FusionTV\n\nНовую верс
         var entries = [];
         return {
             push: function (tag, msg) {
-                entries.push({ t: Math.floor(Date.now() / 1000), tag: String(tag || 'app'), msg: sanitizeUrl(cut(String(msg == null ? '' : msg), 240)) });
+                entries.push({ t: Math.floor(Date.now() / 1000), tag: String(tag || 'app'), msg: cut(sanitizeUrl(String(msg == null ? '' : msg)), 240) });
                 if (entries.length > max) entries.shift();
             },
+            size: function () { return entries.length; },
             list: function () { return entries.slice(); },
             clear: function () { entries.length = 0; },
             format: function (header) {
-                var out = Array.isArray(header) && header.length ? header.slice().concat(['']) : [];
+                var out = [];
+                if (Array.isArray(header) && header.length) {
+                    for (var h = 0; h < header.length; h++) out.push(sanitizeUrl(header[h]));
+                    out.push('');
+                }
                 for (var i = 0; i < entries.length; i++) {
                     var e = entries[i], d = new Date(e.t * 1000);
                     out.push(pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()) + ' [' + e.tag + '] ' + e.msg);
@@ -2999,7 +3008,7 @@ window.IptvPlayer = (function () {
         plog((auto ? 'retry#' + st.retry + ' ' : '') + mode + ' [' + (ch.id || '-') + '] ' + ch.name + ' -> ' + url);
         clearTimeout(st.retryTimer); st.retryTimer = null;
         if (!auto) { st.retry = 0; st.wait = false; }
-        st.error = false; st.paused = false; st.tracks = []; st.subs = []; st.q = '';
+        st.error = false; st.paused = false; st.tracks = []; st.subs = []; st.q = ''; st.lastWarn = '';
         if (st.env.onPlay) st.env.onPlay(ch);
         if (st.started && Lampa.Player.opened()) { Lampa.PlayerVideo.destroy(); Lampa.PlayerVideo.url(url); }
         else {
@@ -3255,7 +3264,10 @@ window.IptvPlayer = (function () {
     function onError(e) {
         if (!st) return;
         var detail = e ? (e.message || e.error || e.type || (e.code != null ? 'code ' + e.code : '')) : '';
-        if (e && e.fatal === false) { plog('warn(non-fatal) ' + detail); return; } // нефатальные сбои hls Лампа переживает сама
+        if (e && e.fatal === false) {
+            if (detail !== st.lastWarn) { st.lastWarn = detail; plog('warn(non-fatal) ' + detail); }
+            return;
+        } // нефатальные сбои hls Лампа переживает сама
         if (st.retryTimer) return;
         plog('error retry=' + st.retry + '/' + RETRIES + (detail ? ' ' + detail : ''));
         if (st.retry < RETRIES) {
@@ -4059,7 +4071,8 @@ window.IptvPlayer = (function () {
 
     var CSS = '.sprt{display:flex;flex-direction:column;padding:0 1.5em;box-sizing:border-box}' +
         '.sprt__menu{flex-shrink:0;position:relative;margin-bottom:.6em}.sprt__main{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column}' +
-        '.sprt__scr{flex:1;min-height:0;position:relative;overflow:hidden}.sprt__scr .scroll{height:100%}.sprt__menu .scroll__body{display:flex;flex-wrap:nowrap}' +
+        '.sprt__scr{flex:1;min-height:0;position:relative;overflow:hidden}.sprt__scr .scroll{height:100%}.sprt__scr .scroll__content{height:100%;max-height:100%;-webkit-overflow-scrolling:touch;touch-action:pan-y}.sprt__scr .scroll__body{padding-bottom:5em;box-sizing:border-box}.sprt__menu .scroll__body{display:flex;flex-wrap:nowrap}' +
+        '.sprt__foot{flex-shrink:0;padding:.6em 0 .3em;display:none}.sprt__foot .sprt-bar{margin-top:0}' +
         '.sprt-cat{padding:.55em 1.1em;border-radius:2em;font-size:1em;display:flex;align-items:center;white-space:nowrap;margin-right:.5em;flex-shrink:0;background:rgba(255,255,255,.06)}.sprt-cat.sub{font-size:.92em;opacity:.85}' +
         '.sprt-cat.active{background:rgba(59,130,246,.45)}.sprt-cat.focus{background:#fff;color:#000;opacity:1}.sprt-cat span{opacity:.5;margin-left:.5em}' +
         '.sprt-head{margin-bottom:.6em}.sprt-head__t{font-size:1.6em;font-weight:600}.sprt-head__s{opacity:.6;margin-top:.2em;font-size:.95em}' +
@@ -4077,7 +4090,7 @@ window.IptvPlayer = (function () {
         '.sprt-card__title{font-size:1.1em;line-height:1.3;min-height:4.6em;display:flex;align-items:center}' +
         '.sprt-card__foot.has{color:#4ade80;opacity:1;font-weight:600}.sprt-card.focus .sprt-card__foot.has{color:#15803d}' +
         '.sprt-card__foot{margin-top:.4em;font-size:.75em;opacity:.6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:1.2em}' +
-        '@media (max-width:1100px){.sprt-card{width:calc(50% - .3em)}}@media (max-width:700px){.sprt-card,.sprt-card.big{width:100%}}' +
+        '@media (max-width:1100px){.sprt-card{width:calc(50% - .3em)}}@media (max-width:700px){.sprt-card,.sprt-card.big{width:100%}.sprt-tr{padding:.35em .5em}.sprt-tr__c{width:2.7em;font-size:.88em}}' +
         // таблицы: выбор лиги, карточки «мои команды», строки с колонками
         '.sprt-chips{display:flex;flex-wrap:wrap;gap:.5em;margin-bottom:.4em}.sprt-chip{padding:.5em 1em;border-radius:2em;background:rgba(255,255,255,.1);font-size:.95em}.sprt-chip.on{background:rgba(59,130,246,.55)}.sprt-chip.focus{background:#fff;color:#000}' +
         '.sprt-mine__pos{font-size:1.6em;font-weight:700;margin-left:.6em;white-space:nowrap}' +
@@ -4093,30 +4106,52 @@ window.IptvPlayer = (function () {
 
     function Comp() {
         var self = this;
-        var html = $('<div class="sprt"><div class="sprt__menu"></div><div class="sprt__main"><div class="sprt-head"></div><div class="sprt__scr"></div></div></div>');
-        var box = html.find('.sprt__main');
+        var html = $('<div class="sprt"><div class="sprt__menu"></div><div class="sprt__main"><div class="sprt-head"></div><div class="sprt__scr"></div><div class="sprt__foot"></div></div></div>');
+        var box = html.find('.sprt__main'), foot = html.find('.sprt__foot');
         var menuScroll = new Lampa.Scroll({ horizontal: true, mask: true, over: true });
         var listScroll = new Lampa.Scroll({ mask: true, over: true, step: 250 });
         html.find('.sprt__menu').append(menuScroll.render());
         html.find('.sprt__scr').append(listScroll.render());
 
         var cfg = getCfg(), view = 'feed', events = [], failed = 0, total = 0, updated = 0, sig = '', loading = false, loadSeq = 0;
-        var lastMenu = null, lastCard = null, menuEls = {}, zone = 'sport_menu', inited = false, timer = null;
+        var lastMenu = null, lastCard = null, lastFoot = null, inFoot = false, menuEls = {}, zone = 'sport_menu', inited = false, timer = null;
         var dr = null, steps = [], si = 0, setupSeq = 0; // состояние мастера настройки
         var bc = {}, sportCh = [], cardIndex = {}, scanKey = ''; // где смотреть: передачи плейлиста по событиям, спортивные каналы, карточки по id
 
+        var fitTimer = null, fitTimers = [];
         function fit() {
             var top = 0, e = html[0];
             while (e) { top += e.offsetTop || 0; e = e.offsetParent; }
-            html.css('height', Math.max(200, window.innerHeight - top - 8) + 'px');
+            var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+            var nav = $('.navigation-bar:visible');
+            var navH = nav.length ? (nav.outerHeight() || 0) : 0;
+            html.css('height', Math.max(200, Math.floor(vh - top - navH - 8)) + 'px');
         }
-        $(window).on('resize', fit);
-        [300, 1000, 2500].forEach(function (ms) { setTimeout(function () { if (html.closest('body').length) fit(); }, ms); });
+        function scheduleFit() {
+            clearTimeout(fitTimer);
+            fitTimer = setTimeout(function () { fitTimer = null; if (html.closest('body').length) fit(); }, 80);
+        }
+        $(window).on('resize orientationchange', scheduleFit);
+        if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', scheduleFit);
+        [300, 1000, 2500].forEach(function (ms) { fitTimers.push(setTimeout(function () { if (html.closest('body').length) fit(); }, ms)); });
 
         function toMenu() { zone = 'sport_menu'; Lampa.Controller.toggle('sport_menu'); }
         function toList() { zone = 'sport_list'; Lampa.Controller.toggle('sport_list'); }
+        function clearFoot() { inFoot = false; lastFoot = null; foot.empty().hide(); }
+        function focusFoot(el) {
+            inFoot = true;
+            var target = el || lastFoot || foot.find('.selector')[0] || false;
+            Lampa.Controller.collectionSet(foot);
+            Lampa.Controller.collectionFocus(target, foot);
+        }
+        function focusScroll(el) {
+            inFoot = false;
+            var sr = listScroll.render();
+            Lampa.Controller.collectionSet(sr);
+            Lampa.Controller.collectionFocus(el || lastCard || false, sr);
+        }
         function head(title, sub) { box.find('.sprt-head').empty().append($('<div class="sprt-head__t"></div>').text(title)).append($('<div class="sprt-head__s"></div>').text(sub || '')); }
-        function empty(text) { listScroll.clear(); listScroll.reset(); lastCard = null; listScroll.append($('<div class="sprt-empty"></div>').text(text)); }
+        function empty(text) { clearFoot(); listScroll.clear(); listScroll.reset(); lastCard = null; listScroll.append($('<div class="sprt-empty"></div>').text(text)); }
 
         // ---------- меню ----------
         function viewName(v) {
@@ -4319,12 +4354,13 @@ window.IptvPlayer = (function () {
 
         // перерисовка списка: новые элементы попадают в набор навигации Лампы
         function finishRender() {
-            Lampa.Controller.collectionSet(html.find('.sprt__scr'));
-            if (Lampa.Controller.enabled && Lampa.Controller.enabled().name === 'sport_list') Lampa.Controller.collectionFocus(lastCard || false, html.find('.sprt__scr'));
+            var sr = listScroll.render();
+            Lampa.Controller.collectionSet(sr);
+            if (Lampa.Controller.enabled && Lampa.Controller.enabled().name === 'sport_list') Lampa.Controller.collectionFocus(lastCard || false, sr);
         }
 
         function show(v, focusList) {
-            view = v; markCat();
+            view = v; markCat(); clearFoot();
             if (v === 'tables') { renderTables(); if (focusList) toList(); return; }
             renderFeed();
             finishRender();
@@ -4502,7 +4538,7 @@ window.IptvPlayer = (function () {
 
         function renderStep(first) {
             var seq = ++setupSeq, step = steps[si];
-            listScroll.clear(); listScroll.reset(); lastCard = null;
+            listScroll.clear(); listScroll.reset(); lastCard = null; inFoot = false; lastFoot = null;
             var title = 'Шаг ' + (si + 1) + ' из ' + steps.length + ': ';
             var body = $('<div></div>');
             listScroll.append(body);
@@ -4512,15 +4548,17 @@ window.IptvPlayer = (function () {
                 var last = si === steps.length - 1;
                 if (si || !first) {
                     var back = $('<div class="sprt-btn selector"></div>').text(si ? '‹ Назад' : 'Отмена');
-                    back.on('hover:focus', function () { lastCard = back[0]; listScroll.update(back); }).on('hover:enter', function () { if (si) { si--; steps = computeSteps(); renderStep(first); } else cancel(); });
+                    back.on('hover:focus', function () { lastFoot = back[0]; inFoot = true; }).on('hover:enter', function () { if (si) { si--; steps = computeSteps(); renderStep(first); } else cancel(); });
                     b.append(back);
                 }
                 var next = $('<div class="sprt-btn selector"></div>').text(last ? 'Готово' : 'Далее ›');
-                next.on('hover:focus', function () { lastCard = next[0]; listScroll.update(next); }).on('hover:enter', function () { advance(first); });
+                next.on('hover:focus', function () { lastFoot = next[0]; inFoot = true; }).on('hover:enter', function () { advance(first); });
                 b.append(next);
                 return b;
             }
-            function ready() { body.append(bar()); finishList(first); }
+            // кнопки Назад/Далее закреплены внизу вне прокрутки — на телефонах всегда доступны без прокрутки длинного списка команд
+            function ready() { finishList(first); }
+            foot.empty().append(bar()).show();
 
             if (step.t === 'sports') {
                 head(title + 'виды спорта', 'Отметьте, за чем следите (OK — выбрать)');
@@ -4574,8 +4612,8 @@ window.IptvPlayer = (function () {
         }
 
         function finishList(first) {
-            Lampa.Controller.collectionSet(html.find('.sprt__scr'));
             if (first || zone === 'sport_list') toList();
+            else if (listScroll.render().find('.selector').length) Lampa.Controller.collectionSet(listScroll.render());
         }
         function advance(first) {
             var step = steps[si];
@@ -4586,11 +4624,11 @@ window.IptvPlayer = (function () {
             }
             steps = computeSteps();
             if (si < steps.length - 1) { si++; return renderStep(first); }
-            saveCfg(dr); cfg = getCfg(); dr = null; view = 'feed'; sig = '';
+            saveCfg(dr); cfg = getCfg(); dr = null; view = 'feed'; sig = ''; clearFoot();
             Lampa.Noty.show('Спорт-центр настроен');
             buildMenu(); load(false); lastMenu = menuEls.feed && menuEls.feed[0]; toMenu();
         }
-        function cancel() { dr = null; view = 'feed'; buildMenu(); renderFeed(); finishRender(); toMenu(); }
+        function cancel() { dr = null; view = 'feed'; clearFoot(); buildMenu(); renderFeed(); finishRender(); toMenu(); }
 
         // ---------- жизненный цикл ----------
         this.create = function () {
@@ -4606,22 +4644,37 @@ window.IptvPlayer = (function () {
             Lampa.Controller.add('sport_menu', {
                 toggle: function () { zone = 'sport_menu'; Lampa.Controller.collectionSet(menuScroll.render()); Lampa.Controller.collectionFocus(lastMenu || false, menuScroll.render()); },
                 up: function () { Lampa.Controller.toggle('head'); },
-                down: function () { if (html.find('.sprt__scr .selector').length) toList(); },
+                down: function () { if (box.find('.selector').length) toList(); },
                 right: function () { if (Navigator.canmove('right')) Navigator.move('right'); },
                 left: function () { if (Navigator.canmove('left')) Navigator.move('left'); else Lampa.Controller.toggle('menu'); },
                 back: function () { Lampa.Activity.backward(); }
             });
             Lampa.Controller.add('sport_list', {
-                toggle: function () { zone = 'sport_list'; Lampa.Controller.collectionSet(html.find('.sprt__scr')); Lampa.Controller.collectionFocus(lastCard || false, html.find('.sprt__scr')); },
-                up: function () { if (Navigator.canmove('up')) Navigator.move('up'); else toMenu(); },
-                down: function () { if (Navigator.canmove('down')) Navigator.move('down'); },
+                toggle: function () {
+                    zone = 'sport_list';
+                    var hasScroll = listScroll.render().find('.selector').length > 0;
+                    var hasFoot = foot.find('.selector').length > 0;
+                    if (hasFoot && (!hasScroll || inFoot)) focusFoot();
+                    else focusScroll();
+                },
+                up: function () {
+                    if (inFoot) {
+                        if (listScroll.render().find('.selector').length) focusScroll(lastCard || listScroll.render().find('.selector').last()[0]);
+                        else toMenu();
+                    } else if (Navigator.canmove('up')) Navigator.move('up');
+                    else toMenu();
+                },
+                down: function () {
+                    if (Navigator.canmove('down')) Navigator.move('down');
+                    else if (!inFoot && foot.find('.selector').length) focusFoot();
+                },
                 right: function () { if (Navigator.canmove('right')) Navigator.move('right'); },
                 left: function () { if (Navigator.canmove('left')) Navigator.move('left'); else Lampa.Controller.toggle('menu'); },
                 back: function () { toMenu(); }
             });
             // боковое меню Лампы и закрытые окна возвращают управление в 'content'
             Lampa.Controller.add('content', {
-                toggle: function () { zone === 'sport_list' && html.find('.sprt__scr .selector').length ? toList() : toMenu(); },
+                toggle: function () { zone === 'sport_list' && box.find('.selector').length ? toList() : toMenu(); },
                 left: function () { Lampa.Controller.toggle('menu'); },
                 back: function () { Lampa.Activity.backward(); }
             });
@@ -4638,7 +4691,7 @@ window.IptvPlayer = (function () {
 
         this.pause = function () { clearInterval(timer); };
         this.stop = function () { clearInterval(timer); };
-        this.destroy = function () { clearInterval(timer); loadSeq++; setupSeq++; $(window).off('resize', fit); menuScroll.destroy(); listScroll.destroy(); html.remove(); };
+        this.destroy = function () { clearInterval(timer); clearTimeout(fitTimer); fitTimers.forEach(clearTimeout); loadSeq++; setupSeq++; $(window).off('resize orientationchange', scheduleFit); if (window.visualViewport && window.visualViewport.removeEventListener) window.visualViewport.removeEventListener('resize', scheduleFit); menuScroll.destroy(); listScroll.destroy(); html.remove(); };
     }
 
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.8 2.8-1.4 4.4H9.6l-1.4-4.4z"/><path d="M12 3v4.5M15.8 10.3L20 9M14.4 14.7l2.6 3.5M9.6 14.7l-2.6 3.5M8.2 10.3L4 9"/></svg>';
@@ -5130,13 +5183,24 @@ window.IptvPlayer = (function () {
         poll();
     }
 
+    function openExternal(link) {
+        var pf = Lampa.Platform;
+        // в приложении под Android window.open не уводит из WebView
+        if (pf && pf.is && pf.is('android') && Lampa.Android && Lampa.Android.openBrowser) Lampa.Android.openBrowser(link);
+        else window.open(link, '_blank');
+    }
+    function qrBox(link) {
+        var q = QR(0, 'M'); q.addData(link); q.make();
+        // ширина от высоты экрана: иначе Лампа растягивает SVG на всё окно и верх кода уезжает за край
+        return $('<div style="display:inline-block;width:32vh;background:#fff;padding:12px;border-radius:8px"></div>')
+            .html(q.createSvgTag({ margin: 0, scalable: true }).replace('<svg', '<svg style="display:block;height:auto"'));
+    }
+
     // на ТВ ссылку открыть нечем, поэтому там только QR; на телефоне и компьютере есть ещё кнопка
     function showTelegram() {
         var link = 'https://t.me/' + TG;
-        var q = QR(0, 'M'); q.addData(link); q.make();
         var box = $('<div style="text-align:center"></div>');
-        // ширина от высоты экрана: иначе Лампа растягивает SVG на всё окно и верх кода уезжает за край
-        box.append($('<div style="display:inline-block;width:32vh;background:#fff;padding:12px;border-radius:8px"></div>').html(q.createSvgTag({ margin: 0, scalable: true }).replace('<svg', '<svg style="display:block;height:auto"')));
+        box.append(qrBox(link));
         box.append('<div style="margin-top:1em">Вопросы и новости о плагине. Наведите камеру телефона или найдите в Telegram</div>');
         box.append($('<div style="margin-top:.5em;font-size:1.3em;font-weight:bold"></div>').text('@' + TG));
         var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
@@ -5146,11 +5210,7 @@ window.IptvPlayer = (function () {
         params.buttons_position = 'outside';
         if (!(pf && pf.tv && pf.tv())) params.buttons = [{
             name: 'Открыть Telegram',
-            onSelect: function () {
-                // в приложении под Android window.open не уводит из WebView
-                if (pf && pf.is && pf.is('android') && Lampa.Android && Lampa.Android.openBrowser) Lampa.Android.openBrowser(link);
-                else window.open(link, '_blank');
-            }
+            onSelect: function () { openExternal(link); }
         }];
         Lampa.Modal.open(params);
     }
@@ -5248,6 +5308,7 @@ window.IptvPlayer = (function () {
 
         // прокрутка не работала без явной высоты: считаем её от верха блока до низа экрана
         // offsetTop не зависит от transform: при открытии экран анимируется, и offset() давал завышенный верх (пустота внизу)
+        var fitTimer = null, fitTimers = [];
         function fit() {
             var top = 0, e = html[0];
             while (e) { top += e.offsetTop || 0; e = e.offsetParent; }
@@ -5256,9 +5317,13 @@ window.IptvPlayer = (function () {
             var navH = nav.length ? (nav.outerHeight() || 0) : 0;
             html.css('height', Math.max(200, Math.floor(vh - top - navH - 8)) + 'px');
         }
-        $(window).on('resize orientationchange', fit);
-        if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', fit);
-        [300, 1000, 2500].forEach(function (ms) { setTimeout(function () { if (html.closest('body').length) fit(); }, ms); });
+        function scheduleFit() {
+            clearTimeout(fitTimer);
+            fitTimer = setTimeout(function () { fitTimer = null; if (html.closest('body').length) fit(); }, 80);
+        }
+        $(window).on('resize orientationchange', scheduleFit);
+        if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', scheduleFit);
+        [300, 1000, 2500].forEach(function (ms) { fitTimers.push(setTimeout(function () { if (html.closest('body').length) fit(); }, ms)); });
 
         function buildMenu() {
             var groups = {}, order = {};
@@ -5597,7 +5662,7 @@ window.IptvPlayer = (function () {
 
         this.pause = function () { };
         this.stop = function () { };
-        this.destroy = function () { $(window).off('resize orientationchange', fit).off('mouseup', mouseUp); if (window.visualViewport && window.visualViewport.removeEventListener) window.visualViewport.removeEventListener('resize', fit); S.onEpg = null; S.refresh = null; menuScroll.destroy(); listScroll.destroy(); html.remove(); };
+        this.destroy = function () { clearTimeout(fitTimer); fitTimers.forEach(clearTimeout); $(window).off('resize orientationchange', scheduleFit).off('mouseup', mouseUp); if (window.visualViewport && window.visualViewport.removeEventListener) window.visualViewport.removeEventListener('resize', scheduleFit); S.onEpg = null; S.refresh = null; menuScroll.destroy(); listScroll.destroy(); html.remove(); };
     }
 
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 21h6M12 17v4"/><path d="M10.5 8.5v5l4-2.5z" fill="currentColor"/></svg>';
@@ -5654,16 +5719,28 @@ window.IptvPlayer = (function () {
     }
 
     function postText(url, body) {
-        if (typeof window.fetch === 'function') {
-            return fetch(url, { method: 'POST', body: body }).then(function (r) {
-                if (!r.ok) throw new Error('HTTP ' + r.status);
-            });
-        }
         return new Promise(function (res, rej) {
+            var done = false, ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            var timer = setTimeout(function () {
+                if (done) return;
+                done = true;
+                if (ctl) try { ctl.abort(); } catch (e) { }
+                rej(new Error('Таймаут отправки'));
+            }, 15000);
+            function ok() { if (done) return; done = true; clearTimeout(timer); res(); }
+            function fail(e) { if (done) return; done = true; clearTimeout(timer); rej(e); }
+            if (typeof window.fetch === 'function') {
+                fetch(url, ctl ? { method: 'POST', body: body, signal: ctl.signal } : { method: 'POST', body: body })
+                    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); })
+                    .then(ok, fail);
+                return;
+            }
             var x = new XMLHttpRequest();
             x.open('POST', url, true);
-            x.onload = function () { if (x.status >= 200 && x.status < 300) res(); else rej(new Error('HTTP ' + x.status)); };
-            x.onerror = function () { rej(new Error('Нет сети')); };
+            x.timeout = 15000;
+            x.onload = function () { if (x.status >= 200 && x.status < 300) ok(); else fail(new Error('HTTP ' + x.status)); };
+            x.onerror = function () { fail(new Error('Нет сети')); };
+            x.ontimeout = function () { fail(new Error('Таймаут отправки')); };
             x.send(body);
         });
     }
@@ -5733,19 +5810,15 @@ window.IptvPlayer = (function () {
             if (i >= chunks.length) {
                 logBusy = false;
                 var link = LOG_PAGE + '#' + topic;
-                var q = QR(0, 'M'); q.addData(link); q.make();
                 var box = $('<div style="text-align:center"></div>');
-                box.append($('<div style="display:inline-block;width:32vh;background:#fff;padding:12px;border-radius:8px"></div>').html(q.createSvgTag({ margin: 0, scalable: true }).replace('<svg', '<svg style="display:block;height:auto"')));
+                box.append(qrBox(link));
                 box.append('<div style="margin-top:1em">Отсканируйте QR телефоном: откроется страница с логом (токены скрыты), его можно скопировать или скачать и прислать в @' + TG + '</div>');
                 box.append($('<div style="margin-top:.5em;font-size:.9em;opacity:.75;word-break:break-all"></div>').text(topic));
                 var pf = Lampa.Platform;
                 var params = { title: 'Логи ' + NAME + ' ' + VERSION, html: box, size: 'small', buttons_position: 'outside', onBack: function () { Lampa.Modal.close(); back(); } };
                 if (!(pf && pf.tv && pf.tv())) params.buttons = [{
                     name: 'Открыть страницу лога',
-                    onSelect: function () {
-                        if (pf && pf.is && pf.is('android') && Lampa.Android && Lampa.Android.openBrowser) Lampa.Android.openBrowser(link);
-                        else window.open(link, '_blank');
-                    }
+                    onSelect: function () { openExternal(link); }
                 }];
                 Lampa.Modal.open(params);
                 return;
@@ -5765,14 +5838,14 @@ window.IptvPlayer = (function () {
             if (!ln) return;
             box.append($('<div class="iptvl-diag selector" style="font-size:.9em;word-break:break-all"></div>').text(ln));
         });
-        Lampa.Modal.open({ title: 'Логи ' + NAME + ' (' + LOG.list().length + ')', html: box, size: 'medium', onBack: function () { Lampa.Modal.close(); back(); } });
+        Lampa.Modal.open({ title: 'Логи ' + NAME + ' (' + LOG.size() + ')', html: box, size: 'medium', onBack: function () { Lampa.Modal.close(); back(); } });
     }
 
     function showLogs() {
         var pf = Lampa.Platform, isTv = !!(pf && pf.tv && pf.tv());
         var items = [
             { title: 'Получить на телефон (QR-код)', act: 'qr' },
-            { title: 'Посмотреть на экране (' + LOG.list().length + ' записей)', act: 'view' }
+            { title: 'Посмотреть на экране (' + LOG.size() + ' записей)', act: 'view' }
         ];
         if (!isTv) items.push({ title: 'Скопировать в буфер', act: 'copy' });
         if (!isTv && typeof Blob !== 'undefined' && window.URL && typeof window.URL.createObjectURL === 'function') {
@@ -5907,7 +5980,7 @@ window.IptvPlayer = (function () {
         var errCnt = 0;
         if (window.addEventListener) {
             window.addEventListener('error', function (e) {
-                if (errCnt++ < 20 && e) log('js', (e.message || 'error') + (e.filename ? ' @' + String(e.filename).split('/').pop() + ':' + (e.lineno || 0) : ''));
+                if (errCnt++ < 20 && e) log('js', (e.message || 'error') + (e.filename ? ' @' + String(e.filename).split(/[?#]/)[0].split('/').pop() + ':' + (e.lineno || 0) : ''));
             });
             window.addEventListener('unhandledrejection', function (e) {
                 if (errCnt++ < 20 && e) log('js', 'rejection ' + String(e.reason && e.reason.message || e.reason || ''));

@@ -418,13 +418,24 @@
         poll();
     }
 
+    function openExternal(link) {
+        var pf = Lampa.Platform;
+        // в приложении под Android window.open не уводит из WebView
+        if (pf && pf.is && pf.is('android') && Lampa.Android && Lampa.Android.openBrowser) Lampa.Android.openBrowser(link);
+        else window.open(link, '_blank');
+    }
+    function qrBox(link) {
+        var q = QR(0, 'M'); q.addData(link); q.make();
+        // ширина от высоты экрана: иначе Лампа растягивает SVG на всё окно и верх кода уезжает за край
+        return $('<div style="display:inline-block;width:32vh;background:#fff;padding:12px;border-radius:8px"></div>')
+            .html(q.createSvgTag({ margin: 0, scalable: true }).replace('<svg', '<svg style="display:block;height:auto"'));
+    }
+
     // на ТВ ссылку открыть нечем, поэтому там только QR; на телефоне и компьютере есть ещё кнопка
     function showTelegram() {
         var link = 'https://t.me/' + TG;
-        var q = QR(0, 'M'); q.addData(link); q.make();
         var box = $('<div style="text-align:center"></div>');
-        // ширина от высоты экрана: иначе Лампа растягивает SVG на всё окно и верх кода уезжает за край
-        box.append($('<div style="display:inline-block;width:32vh;background:#fff;padding:12px;border-radius:8px"></div>').html(q.createSvgTag({ margin: 0, scalable: true }).replace('<svg', '<svg style="display:block;height:auto"')));
+        box.append(qrBox(link));
         box.append('<div style="margin-top:1em">Вопросы и новости о плагине. Наведите камеру телефона или найдите в Telegram</div>');
         box.append($('<div style="margin-top:.5em;font-size:1.3em;font-weight:bold"></div>').text('@' + TG));
         var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
@@ -434,11 +445,7 @@
         params.buttons_position = 'outside';
         if (!(pf && pf.tv && pf.tv())) params.buttons = [{
             name: 'Открыть Telegram',
-            onSelect: function () {
-                // в приложении под Android window.open не уводит из WebView
-                if (pf && pf.is && pf.is('android') && Lampa.Android && Lampa.Android.openBrowser) Lampa.Android.openBrowser(link);
-                else window.open(link, '_blank');
-            }
+            onSelect: function () { openExternal(link); }
         }];
         Lampa.Modal.open(params);
     }
@@ -536,6 +543,7 @@
 
         // прокрутка не работала без явной высоты: считаем её от верха блока до низа экрана
         // offsetTop не зависит от transform: при открытии экран анимируется, и offset() давал завышенный верх (пустота внизу)
+        var fitTimer = null, fitTimers = [];
         function fit() {
             var top = 0, e = html[0];
             while (e) { top += e.offsetTop || 0; e = e.offsetParent; }
@@ -544,9 +552,13 @@
             var navH = nav.length ? (nav.outerHeight() || 0) : 0;
             html.css('height', Math.max(200, Math.floor(vh - top - navH - 8)) + 'px');
         }
-        $(window).on('resize orientationchange', fit);
-        if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', fit);
-        [300, 1000, 2500].forEach(function (ms) { setTimeout(function () { if (html.closest('body').length) fit(); }, ms); });
+        function scheduleFit() {
+            clearTimeout(fitTimer);
+            fitTimer = setTimeout(function () { fitTimer = null; if (html.closest('body').length) fit(); }, 80);
+        }
+        $(window).on('resize orientationchange', scheduleFit);
+        if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', scheduleFit);
+        [300, 1000, 2500].forEach(function (ms) { fitTimers.push(setTimeout(function () { if (html.closest('body').length) fit(); }, ms)); });
 
         function buildMenu() {
             var groups = {}, order = {};
@@ -885,7 +897,7 @@
 
         this.pause = function () { };
         this.stop = function () { };
-        this.destroy = function () { $(window).off('resize orientationchange', fit).off('mouseup', mouseUp); if (window.visualViewport && window.visualViewport.removeEventListener) window.visualViewport.removeEventListener('resize', fit); S.onEpg = null; S.refresh = null; menuScroll.destroy(); listScroll.destroy(); html.remove(); };
+        this.destroy = function () { clearTimeout(fitTimer); fitTimers.forEach(clearTimeout); $(window).off('resize orientationchange', scheduleFit).off('mouseup', mouseUp); if (window.visualViewport && window.visualViewport.removeEventListener) window.visualViewport.removeEventListener('resize', scheduleFit); S.onEpg = null; S.refresh = null; menuScroll.destroy(); listScroll.destroy(); html.remove(); };
     }
 
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 21h6M12 17v4"/><path d="M10.5 8.5v5l4-2.5z" fill="currentColor"/></svg>';
@@ -942,16 +954,28 @@
     }
 
     function postText(url, body) {
-        if (typeof window.fetch === 'function') {
-            return fetch(url, { method: 'POST', body: body }).then(function (r) {
-                if (!r.ok) throw new Error('HTTP ' + r.status);
-            });
-        }
         return new Promise(function (res, rej) {
+            var done = false, ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            var timer = setTimeout(function () {
+                if (done) return;
+                done = true;
+                if (ctl) try { ctl.abort(); } catch (e) { }
+                rej(new Error('Таймаут отправки'));
+            }, 15000);
+            function ok() { if (done) return; done = true; clearTimeout(timer); res(); }
+            function fail(e) { if (done) return; done = true; clearTimeout(timer); rej(e); }
+            if (typeof window.fetch === 'function') {
+                fetch(url, ctl ? { method: 'POST', body: body, signal: ctl.signal } : { method: 'POST', body: body })
+                    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); })
+                    .then(ok, fail);
+                return;
+            }
             var x = new XMLHttpRequest();
             x.open('POST', url, true);
-            x.onload = function () { if (x.status >= 200 && x.status < 300) res(); else rej(new Error('HTTP ' + x.status)); };
-            x.onerror = function () { rej(new Error('Нет сети')); };
+            x.timeout = 15000;
+            x.onload = function () { if (x.status >= 200 && x.status < 300) ok(); else fail(new Error('HTTP ' + x.status)); };
+            x.onerror = function () { fail(new Error('Нет сети')); };
+            x.ontimeout = function () { fail(new Error('Таймаут отправки')); };
             x.send(body);
         });
     }
@@ -1021,19 +1045,15 @@
             if (i >= chunks.length) {
                 logBusy = false;
                 var link = LOG_PAGE + '#' + topic;
-                var q = QR(0, 'M'); q.addData(link); q.make();
                 var box = $('<div style="text-align:center"></div>');
-                box.append($('<div style="display:inline-block;width:32vh;background:#fff;padding:12px;border-radius:8px"></div>').html(q.createSvgTag({ margin: 0, scalable: true }).replace('<svg', '<svg style="display:block;height:auto"')));
+                box.append(qrBox(link));
                 box.append('<div style="margin-top:1em">Отсканируйте QR телефоном: откроется страница с логом (токены скрыты), его можно скопировать или скачать и прислать в @' + TG + '</div>');
                 box.append($('<div style="margin-top:.5em;font-size:.9em;opacity:.75;word-break:break-all"></div>').text(topic));
                 var pf = Lampa.Platform;
                 var params = { title: 'Логи ' + NAME + ' ' + VERSION, html: box, size: 'small', buttons_position: 'outside', onBack: function () { Lampa.Modal.close(); back(); } };
                 if (!(pf && pf.tv && pf.tv())) params.buttons = [{
                     name: 'Открыть страницу лога',
-                    onSelect: function () {
-                        if (pf && pf.is && pf.is('android') && Lampa.Android && Lampa.Android.openBrowser) Lampa.Android.openBrowser(link);
-                        else window.open(link, '_blank');
-                    }
+                    onSelect: function () { openExternal(link); }
                 }];
                 Lampa.Modal.open(params);
                 return;
@@ -1053,14 +1073,14 @@
             if (!ln) return;
             box.append($('<div class="iptvl-diag selector" style="font-size:.9em;word-break:break-all"></div>').text(ln));
         });
-        Lampa.Modal.open({ title: 'Логи ' + NAME + ' (' + LOG.list().length + ')', html: box, size: 'medium', onBack: function () { Lampa.Modal.close(); back(); } });
+        Lampa.Modal.open({ title: 'Логи ' + NAME + ' (' + LOG.size() + ')', html: box, size: 'medium', onBack: function () { Lampa.Modal.close(); back(); } });
     }
 
     function showLogs() {
         var pf = Lampa.Platform, isTv = !!(pf && pf.tv && pf.tv());
         var items = [
             { title: 'Получить на телефон (QR-код)', act: 'qr' },
-            { title: 'Посмотреть на экране (' + LOG.list().length + ' записей)', act: 'view' }
+            { title: 'Посмотреть на экране (' + LOG.size() + ' записей)', act: 'view' }
         ];
         if (!isTv) items.push({ title: 'Скопировать в буфер', act: 'copy' });
         if (!isTv && typeof Blob !== 'undefined' && window.URL && typeof window.URL.createObjectURL === 'function') {
@@ -1195,7 +1215,7 @@
         var errCnt = 0;
         if (window.addEventListener) {
             window.addEventListener('error', function (e) {
-                if (errCnt++ < 20 && e) log('js', (e.message || 'error') + (e.filename ? ' @' + String(e.filename).split('/').pop() + ':' + (e.lineno || 0) : ''));
+                if (errCnt++ < 20 && e) log('js', (e.message || 'error') + (e.filename ? ' @' + String(e.filename).split(/[?#]/)[0].split('/').pop() + ':' + (e.lineno || 0) : ''));
             });
             window.addEventListener('unhandledrejection', function (e) {
                 if (errCnt++ < 20 && e) log('js', 'rejection ' + String(e.reason && e.reason.message || e.reason || ''));

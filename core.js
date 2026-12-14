@@ -13,7 +13,7 @@
     }
 
     function xmlAttrs(s) {
-        var o = Object.create(null), m;
+        var o = {}, m;
         XML_ATTR.lastIndex = 0;
         while ((m = XML_ATTR.exec(s))) o[m[1].toLowerCase()] = m[2] !== undefined ? m[2] : m[3];
         return o;
@@ -353,11 +353,15 @@
         return String(text == null ? '' : text).replace(/https?:\/\/[^\s"'<>]+/gi, function (u) {
             u = u.replace(/^(https?:\/\/)[^/\s@]+@/i, '$1***@');
             u = u.replace(/([?&](?:token|key|api_key|apikey|pass|password|pwd|auth|hash|sig|sign|secret|user|username|login|sid|session|device|u|p)=)[^&#]*/gi, '$1***');
-            u = u.replace(/([?&]q=)[A-Za-z0-9_.-]{16,}/gi, '$1***');
+            u = u.replace(/([?&]q=)[^&#]{16,}/gi, '$1***');
             u = u.replace(/(\/(?:live|timeshift)\/)[^/?#]+\/[^/?#]+(\/)/i, '$1***/***$2');
             var sp = splitQuery(u), base = sp.base, proto = base.indexOf('://'), p0 = proto < 0 ? -1 : base.indexOf('/', proto + 3);
             if (p0 >= 0) {
                 var host = base.slice(0, p0), segs = base.slice(p0 + 1).split('/');
+                if (segs.length === 3 && /^\d+(?:\.(?:ts|m3u8))?$/i.test(segs[2]) && !/^(?:pl|live|timeshift|hls|thls|epg|api|v\d+)$/i.test(segs[0])) {
+                    segs[0] = '***';
+                    segs[1] = '***';
+                }
                 for (var i = 0; i < segs.length; i++) {
                     var s = segs[i];
                     if (s.length >= 10 && /^[A-Za-z0-9_-]+$/.test(s) && !/^(?:archive-|index-|mono-|timeshift|dvr-|ch\d+$)/i.test(s)) segs[i] = '***';
@@ -400,13 +404,18 @@
         var entries = [];
         return {
             push: function (tag, msg) {
-                entries.push({ t: Math.floor(Date.now() / 1000), tag: String(tag || 'app'), msg: sanitizeUrl(cut(String(msg == null ? '' : msg), 240)) });
+                entries.push({ t: Math.floor(Date.now() / 1000), tag: String(tag || 'app'), msg: cut(sanitizeUrl(String(msg == null ? '' : msg)), 240) });
                 if (entries.length > max) entries.shift();
             },
+            size: function () { return entries.length; },
             list: function () { return entries.slice(); },
             clear: function () { entries.length = 0; },
             format: function (header) {
-                var out = Array.isArray(header) && header.length ? header.slice().concat(['']) : [];
+                var out = [];
+                if (Array.isArray(header) && header.length) {
+                    for (var h = 0; h < header.length; h++) out.push(sanitizeUrl(header[h]));
+                    out.push('');
+                }
                 for (var i = 0; i < entries.length; i++) {
                     var e = entries[i], d = new Date(e.t * 1000);
                     out.push(pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()) + ' [' + e.tag + '] ' + e.msg);

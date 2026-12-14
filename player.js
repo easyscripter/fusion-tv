@@ -277,7 +277,7 @@ window.IptvPlayer = (function () {
         plog((auto ? 'retry#' + st.retry + ' ' : '') + mode + ' [' + (ch.id || '-') + '] ' + ch.name + ' -> ' + url);
         clearTimeout(st.retryTimer); st.retryTimer = null;
         if (!auto) { st.retry = 0; st.wait = false; }
-        st.error = false; st.paused = false; st.tracks = []; st.subs = []; st.q = '';
+        st.error = false; st.paused = false; st.tracks = []; st.subs = []; st.q = ''; st.lastWarn = '';
         if (st.env.onPlay) st.env.onPlay(ch);
         if (st.started && Lampa.Player.opened()) { Lampa.PlayerVideo.destroy(); Lampa.PlayerVideo.url(url); }
         else {
@@ -533,7 +533,10 @@ window.IptvPlayer = (function () {
     function onError(e) {
         if (!st) return;
         var detail = e ? (e.message || e.error || e.type || (e.code != null ? 'code ' + e.code : '')) : '';
-        if (e && e.fatal === false) { plog('warn(non-fatal) ' + detail); return; } // нефатальные сбои hls Лампа переживает сама
+        if (e && e.fatal === false) {
+            if (detail !== st.lastWarn) { st.lastWarn = detail; plog('warn(non-fatal) ' + detail); }
+            return;
+        } // нефатальные сбои hls Лампа переживает сама
         if (st.retryTimer) return;
         plog('error retry=' + st.retry + '/' + RETRIES + (detail ? ' ' + detail : ''));
         if (st.retry < RETRIES) {
