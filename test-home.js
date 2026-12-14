@@ -1149,6 +1149,126 @@ async function testPlaylistHttpsFallback() {
     }
 }
 
+// 12. bindFit: iPad landscape (вертикальный .navigation-bar), portrait (нижняя панель), скрытая панель и visualViewport.scale
+async function testBindFitLayout() {
+    function runFitCase(opts) {
+        const node = { offsetTop: opts.top || 64, offsetParent: null, style: { height: '' } };
+        const nav = opts.nav || null;
+        const winListeners = {};
+        const jq = makeJq();
+        const wrappedJq = function (arg) {
+            if (arg && arg.document === ctx.document) {
+                const api = {
+                    on(ev, fn) { winListeners[ev] = fn; return api; },
+                    off(ev) { delete winListeners[ev]; return api; }
+                };
+                return api;
+            }
+            return jq(arg);
+        };
+        const ctx = {
+            window: {},
+            innerHeight: opts.innerHeight || 820,
+            visualViewport: opts.visualViewport || null,
+            getComputedStyle: () => (opts.navStyle || { display: 'flex', visibility: 'visible', opacity: '1' }),
+            document: {
+                currentScript: { src: 'https://example.com/iptv.js' },
+                body: { contains: (n) => n === node },
+                querySelector: (sel) => (sel === '.navigation-bar' ? nav : null)
+            },
+            $: wrappedJq,
+            IptvCore: require('./core.js'),
+            IptvQR: () => ({ addData() { }, make() { }, createSvgTag() { return '<svg/>'; } }),
+            IptvChangelog: '## 1.0\n- test\n',
+            IptvPlayer: { open() { } },
+            Image: function () { },
+            Promise: Promise, Date: Date, Math: Math, Array: Array, Object: Object, String: String, RegExp: RegExp, Error: Error,
+            parseFloat: parseFloat, setTimeout: setTimeout, clearTimeout: clearTimeout, appready: true,
+            Lampa: {
+                Storage: { get(k, d) { return d; }, set() { } },
+                SettingsApi: { addComponent() { }, addParam() { } },
+                Settings: { listener: { follow() { } }, update() { }, create() { } },
+                Component: { add() { } },
+                Listener: { follow() { } },
+                Activity: { push() { } },
+                Controller: { enabled: () => ({ name: 'content' }), toggle() { } },
+                Noty: { show() { } },
+                Select: { show() { } },
+                Reguest: function () { this.native = function () { }; }
+            }
+        };
+        ctx.window = ctx;
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'ui.js'), 'utf8'), ctx);
+        const ctl = ctx.FusionIptv.bindFit(node);
+        ctl.fit();
+        ctl.destroy();
+        return node.style.height;
+    }
+
+    // 12a. iPad landscape: вертикальный .navigation-bar на всю высоту экрана не должен сжимать UI до 200px
+    assert.strictEqual(
+        runFitCase({
+            innerHeight: 820,
+            top: 64,
+            nav: { offsetHeight: 820, getBoundingClientRect: () => ({ top: 0, bottom: 820, width: 72, height: 820 }) }
+        }),
+        '748px',
+        'вертикальный .navigation-bar на iPad в альбомном режиме не должен вычитаться из высоты'
+    );
+
+    // 12b. Портретный режим: горизонтальный нижний .navigation-bar корректно вычитается
+    assert.strictEqual(
+        runFitCase({
+            innerHeight: 1024,
+            top: 64,
+            nav: { offsetHeight: 64, getBoundingClientRect: () => ({ top: 960, bottom: 1024, width: 768, height: 64 }) }
+        }),
+        '888px',
+        'видимый горизонтальный нижний .navigation-bar должен вычитаться из высоты'
+    );
+
+    // 12c. Скрытый или уехавший за экран .navigation-bar не вычитается
+    assert.strictEqual(
+        runFitCase({
+            innerHeight: 820,
+            top: 64,
+            nav: { offsetHeight: 64, getBoundingClientRect: () => ({ top: 756, bottom: 820, width: 1180, height: 64 }) },
+            navStyle: { display: 'flex', visibility: 'hidden', opacity: '1' }
+        }),
+        '748px',
+        'скрытый через visibility:hidden .navigation-bar не должен вычитаться'
+    );
+    assert.strictEqual(
+        runFitCase({
+            innerHeight: 820,
+            top: 64,
+            nav: { offsetHeight: 64, getBoundingClientRect: () => ({ top: 820, bottom: 884, width: 1180, height: 64 }) }
+        }),
+        '748px',
+        'уехавший за нижнюю границу экрана .navigation-bar не должен вычитаться'
+    );
+
+    // 12d. visualViewport: при scale=1 используется vv.height, при pinch-zoom (scale>1) — innerHeight
+    assert.strictEqual(
+        runFitCase({
+            innerHeight: 820,
+            top: 64,
+            visualViewport: { height: 780, scale: 1 }
+        }),
+        '708px',
+        'при scale=1 должна использоваться visualViewport.height'
+    );
+    assert.strictEqual(
+        runFitCase({
+            innerHeight: 820,
+            top: 64,
+            visualViewport: { height: 500, scale: 1.5 }
+        }),
+        '748px',
+        'при pinch-zoom (scale>1) не должен сжимать высоту по visualViewport.height'
+    );
+}
+
 Promise.resolve()
     .then(testRowCallbacks)
     .then(testUiBridge)
@@ -1158,6 +1278,7 @@ Promise.resolve()
     .then(testUnifiedArchive)
     .then(testSelectFocusAndRace)
     .then(testPlaylistHttpsFallback)
+    .then(testBindFitLayout)
     .then(() => {
         console.log('home ok');
     }).catch((err) => {

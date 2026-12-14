@@ -2297,7 +2297,7 @@ var qrcode = function() {
     return qrcode;
 }));
 return qrcode; })();
-window.IptvChangelog = "# Что нового в FusionTV\n\nНовую версию добавляйте сверху: `## номер` и пункты списком через `- `.\nНомер верхнего раздела становится версией плагина. После правки запустите `./build.sh`.\n\n## 0.9.1\n- Расширена поддержка архива: `timeshift` (hls.gd), наследование настроек архива из шапки `#EXTM3U`, а также форматы `flussonic`, `xc`, `append`, `default` и относительные шаблоны `catchup-source`\n- Автоматический переход `http://` → `https://` при загрузке плейлистов с 301-редиректом без CORS-заголовков\n- Раздел «Логи для поддержки» в «О плагине»: просмотр на экране, копирование, скачивание и передача на телефон по QR-коду с автоматической маскировкой токенов и паролей\n- Исправлена прокрутка и навигация в мастере настройки Спорт-центра: кнопки «Назад» и «Далее» закреплены внизу, пульт ТВ проходит весь список команд без перескока\n\n## 0.9\n- Каналы на главной странице Lampa: отдельные строки «FusionTV — Избранное» и «FusionTV — Недавние» с широкоформатными карточками, логотипом, текущей передачей и прогресс-баром из EPG\n- Строка «Fusion TV - Спорт-центр — Сегодня играют» на главной: сегодняшние матчи любимых команд из Спорт-центра с временем начала, живым счётом и переходом к трансляции\n- Запуск канала сразу по нажатию с главной; долгое нажатие открывает меню действий\n- Раздел «На главной» в настройках FusionTV: включение/выключение, выбор источника, показ «Сегодня играют» и позиция (вверху или внизу главной)\n- В плашке плеера появились пауза/воспроизведение (в эфире и архиве, с кнопки и аппаратных клавиш пульта), а также выбор аудиодорожки, субтитров и масштаба экрана\n- Архив из основного таймлайна, меню «Архив» и Спорт-центра теперь открывается в едином плеере FusionTV (с гидом, переключением каналов и кнопкой «Эфир»)\n- Исправлено выравнивание шапки турнирных таблиц в Спорт-центре по колонкам со значениями\n\n## 0.8\n- Анонимная статистика использования через Яндекс Метрику; выключается в «О плагине» переключателем «Анонимная статистика»\n\n## 0.7\n- Группа в Telegram @fusion_iptv_plugin: вопросы и новости\n- При первом запуске подсказки: как добавить плейлист по QR-коду или ссылкой и где что находится\n- Окно «Что нового» показывается один раз после обновления, открыть его снова можно в «О плагине»\n\n## 0.6\n- «Диагностика» в разделе «О плагине»: показывает, почему что-то не загружается\n\n## 0.4\n- Лампа больше не падает при загрузке телепрограммы на ТВ и планшетах\n\n## 0.3\n- Спорт-центр: матчи, таблицы и поиск канала с трансляцией\n";
+window.IptvChangelog = "# Что нового в FusionTV\n\nНовую версию добавляйте сверху: `## номер` и пункты списком через `- `.\nНомер верхнего раздела становится версией плагина. После правки запустите `./build.sh`.\n\n## 0.9.2\n- Исправлена вёрстка на iPad в альбомном режиме: интерфейс IPTV и Спорт-центра больше не обрезается в маленькое окно из-за боковой панели навигации\n\n## 0.9.1\n- Расширена поддержка архива: `timeshift` (hls.gd), наследование настроек архива из шапки `#EXTM3U`, а также форматы `flussonic`, `xc`, `append`, `default` и относительные шаблоны `catchup-source`\n- Автоматический переход `http://` → `https://` при загрузке плейлистов с 301-редиректом без CORS-заголовков\n- Раздел «Логи для поддержки» в «О плагине»: просмотр на экране, копирование, скачивание и передача на телефон по QR-коду с автоматической маскировкой токенов и паролей\n- Исправлена прокрутка и навигация в мастере настройки Спорт-центра: кнопки «Назад» и «Далее» закреплены внизу, пульт ТВ проходит весь список команд без перескока\n\n## 0.9\n- Каналы на главной странице Lampa: отдельные строки «FusionTV — Избранное» и «FusionTV — Недавние» с широкоформатными карточками, логотипом, текущей передачей и прогресс-баром из EPG\n- Строка «Fusion TV - Спорт-центр — Сегодня играют» на главной: сегодняшние матчи любимых команд из Спорт-центра с временем начала, живым счётом и переходом к трансляции\n- Запуск канала сразу по нажатию с главной; долгое нажатие открывает меню действий\n- Раздел «На главной» в настройках FusionTV: включение/выключение, выбор источника, показ «Сегодня играют» и позиция (вверху или внизу главной)\n- В плашке плеера появились пауза/воспроизведение (в эфире и архиве, с кнопки и аппаратных клавиш пульта), а также выбор аудиодорожки, субтитров и масштаба экрана\n- Архив из основного таймлайна, меню «Архив» и Спорт-центра теперь открывается в едином плеере FusionTV (с гидом, переключением каналов и кнопкой «Эфир»)\n- Исправлено выравнивание шапки турнирных таблиц в Спорт-центре по колонкам со значениями\n\n## 0.8\n- Анонимная статистика использования через Яндекс Метрику; выключается в «О плагине» переключателем «Анонимная статистика»\n\n## 0.7\n- Группа в Telegram @fusion_iptv_plugin: вопросы и новости\n- При первом запуске подсказки: как добавить плейлист по QR-коду или ссылкой и где что находится\n- Окно «Что нового» показывается один раз после обновления, открыть его снова можно в «О плагине»\n\n## 0.6\n- «Диагностика» в разделе «О плагине»: показывает, почему что-то не загружается\n\n## 0.4\n- Лампа больше не падает при загрузке телепрограммы на ТВ и планшетах\n\n## 0.3\n- Спорт-центр: матчи, таблицы и поиск канала с трансляцией\n";
 // Ядро IPTV-плагина без привязки к Лампе: парсер M3U, ссылки архива, потоковый разбор XMLTV.
 // Работает и в браузере (window.IptvCore), и в node (module.exports).
 (function (root) {
@@ -5278,14 +5278,26 @@ window.IptvPlayer = (function () {
     // прокрутка не работала без явной высоты: считаем её от верха блока до низа экрана;
     // offsetTop не зависит от transform, кэшируем последнюю высоту и троттлим resize
     function bindFit(node) {
-        var fitTimer = null, fitTimers = [], lastH = 0;
+        var fitTimer = null, orientTimer = null, fitTimers = [], lastH = 0;
+        function navBarHeight(vh) {
+            var nav = document.querySelector('.navigation-bar');
+            if (!nav || !nav.getBoundingClientRect) return 0;
+            var cs = window.getComputedStyle ? window.getComputedStyle(nav) : null;
+            if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0)) return 0;
+            var r = nav.getBoundingClientRect();
+            // вычитаем только видимую горизонтальную нижнюю панель (на iPad в альбомном режиме она вертикальная или скрыта)
+            if (r.height > 0 && r.width > r.height && r.height < vh * 0.35 && r.top >= vh * 0.5 && r.top < vh) {
+                return Math.max(0, Math.min(r.height, vh - r.top));
+            }
+            return 0;
+        }
         function fit() {
             if (!node || !document.body || !document.body.contains(node)) return;
             var top = 0, e = node;
             while (e) { top += e.offsetTop || 0; e = e.offsetParent; }
-            var vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
-            var nav = document.querySelector('.navigation-bar');
-            var navH = nav ? (nav.offsetHeight || 0) : 0;
+            var vv = window.visualViewport;
+            var vh = (vv && vv.height && (!vv.scale || Math.abs(vv.scale - 1) < 0.05)) ? vv.height : window.innerHeight;
+            var navH = navBarHeight(vh);
             var h = Math.max(200, Math.floor(vh - top - navH - 8));
             if (h !== lastH) { lastH = h; node.style.height = h + 'px'; }
         }
@@ -5293,15 +5305,22 @@ window.IptvPlayer = (function () {
             clearTimeout(fitTimer);
             fitTimer = setTimeout(function () { fitTimer = null; fit(); }, 80);
         }
-        $(window).on('resize orientationchange', scheduleFit);
+        function onOrient() {
+            scheduleFit();
+            clearTimeout(orientTimer);
+            // на iPadOS Safari размеры после поворота стабилизируются с задержкой
+            orientTimer = setTimeout(function () { orientTimer = null; fit(); }, 350);
+        }
+        $(window).on('resize', scheduleFit).on('orientationchange', onOrient);
         if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', scheduleFit);
         [300, 1000, 2500].forEach(function (ms) { fitTimers.push(setTimeout(fit, ms)); });
         return {
             fit: fit,
             destroy: function () {
                 clearTimeout(fitTimer);
+                clearTimeout(orientTimer);
                 fitTimers.forEach(clearTimeout);
-                $(window).off('resize orientationchange', scheduleFit);
+                $(window).off('resize', scheduleFit).off('orientationchange', onOrient);
                 if (window.visualViewport && window.visualViewport.removeEventListener) window.visualViewport.removeEventListener('resize', scheduleFit);
             }
         };
