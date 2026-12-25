@@ -45,14 +45,14 @@ pre{margin:0;padding:12px;border-radius:8px;background:#1a1c20;border:1px solid 
         return;
     }
 
-    loadText('https://ntfy.sh/' + topic + '/json?poll=1&since=all', function (txt) {
+    loadText('https://functions.yandexcloud.net/d4e35o9r9v52gm639df9?topic=' + encodeURIComponent(topic), function (txt) {
         var parts = [];
         txt.split('\n').forEach(function (l) {
             if (!l) return;
             try { var m = JSON.parse(l); if (m.event === 'message' && typeof m.message === 'string') parts.push(m.message); } catch (e) { }
         });
         if (!parts.length) {
-            showErr('Логи не найдены (срок хранения 12 часов или отправка ещё не завершилась). Обновите страницу.');
+            showErr('Логи не найдены (срок хранения 1 час или отправка ещё не завершилась). Обновите страницу.');
             return;
         }
         logText = parts.join('\n');
@@ -62,7 +62,7 @@ pre{margin:0;padding:12px;border-radius:8px;background:#1a1c20;border:1px solid 
         bDl.disabled = false;
         if (navigator.share) bShare.style.display = '';
     }, function (e) {
-        showErr('Ошибка загрузки с ntfy.sh: ' + (e && e.message || e));
+        showErr('Ошибка загрузки логов: ' + (e && e.message || e));
     });
 
     bCopy.onclick = function () {
