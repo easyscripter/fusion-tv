@@ -34,7 +34,7 @@
     }
     function plOpt(plId, field, def) {
         var all = plOptsAll();
-        if (plId && all[plId] && field in all[plId]) return all[plId][field];
+        if (plId && Object.prototype.hasOwnProperty.call(all, plId) && all[plId] && Object.prototype.hasOwnProperty.call(all[plId], field)) return all[plId][field];
         return def;
     }
     function setPlOpt(plId, field, val) {
@@ -775,7 +775,7 @@
             setActivePlaylist(pl.id);
             setMode('guide');
             var saved = Lampa.Storage.get(K.cat, 'fav');
-            cat = (saved === 'fav' && !favChannels().length) || (saved === 'recent' && !recentOn()) || (saved.indexOf('g:') === 0 && !S.channels.some(function (c) { return 'g:' + c.group === saved; })) ? 'all' : saved;
+            cat = (saved === 'fav' && !favChannels().length) || (saved === 'recent' && !recentOn(pl.id)) || (saved.indexOf('g:') === 0 && !S.channels.some(function (c) { return 'g:' + c.group === saved; })) ? 'all' : saved;
             buildMenu();
             showCat(cat, false);
             Lampa.Controller.toggle('iptv_menu');
@@ -808,9 +808,13 @@
                         }
                         if (!S.raw || !S.raw.length) {
                             self.activity.loader(true);
-                            loadPlaylist().catch(function () { }).then(function () {
+                            loadPlaylist().then(function () {
                                 self.activity.loader(false);
                                 openSelectedPlaylist(pl);
+                            }).catch(function (e) {
+                                self.activity.loader(false);
+                                renderPlaylistsScreen();
+                                Lampa.Noty.show(esc(String(e && e.message || e || 'Не удалось загрузить плейлист')));
                             });
                         } else {
                             openSelectedPlaylist(pl);
@@ -1046,7 +1050,7 @@
             S.channels.forEach(function (c) { groups[c.group] = (groups[c.group] || 0) + 1; order[c.group] = c.groupOrder; });
             var list = [{ id: 'back_pls', name: '← К плейлистам', n: '' }];
             list.push({ id: 'search', name: 'Поиск', n: query }, { id: 'fav', name: '★ Избранное', n: favChannels().length }, { id: 'all', name: 'Все', n: S.channels.length });
-            if (recentOn()) list.splice(list.length - 1, 0, { id: 'recent', name: 'Недавнее', n: recentChannels().length });
+            if (recentOn(activePlaylistId())) list.splice(list.length - 1, 0, { id: 'recent', name: 'Недавнее', n: recentChannels().length });
             Object.keys(groups).sort(function (a, b) { return order[a] - order[b]; }).forEach(function (g) { list.push({ id: 'g:' + g, name: g, n: groups[g] }); });
             list.push({ id: 'reload', name: '⟳ Обновить плейлист', n: '' });
             menuScroll.clear(); menuScroll.reset(); menuEls = {};
@@ -1328,7 +1332,8 @@
             }
             this.activity.loader(true);
             loadPlaylist().then(function () {
-                if (autoOn() && Date.now() - S.epgUpdated > everyHours() * 3600000 && epgUrl()) { clearTimeout(S.epgTimer); S.epgTimer = setTimeout(updateEpg, 3000); }
+                var act = activePlaylistId();
+                if (autoOn(act) && Date.now() - S.epgUpdated > everyHours(act) * 3600000 && epgUrl()) { clearTimeout(S.epgTimer); S.epgTimer = setTimeout(updateEpg, 3000); }
             }).catch(function () {
                 S.raw = []; S.channels = [];
             }).then(function () {
@@ -1353,7 +1358,7 @@
                 S.refresh = function () {
                     decorateNewYear(html);
                     if (mode === 'playlists') return renderPlaylistsScreen();
-                    if (cat === 'recent' && !recentOn()) cat = 'all';
+                    if (cat === 'recent' && !recentOn(activePlaylistId())) cat = 'all';
                     if (cat.indexOf('g:') === 0 && !S.channels.some(function (c) { return 'g:' + c.group === cat; })) cat = 'all';
                     buildMenu(); showCat(cat, false);
                 };
@@ -1622,107 +1627,6 @@
                 else { LOG.clear(); Lampa.Noty.show('Логи очищены'); back(); }
             }
         });
-    }
-
-    function managePlaylists() {
-        var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
-        var back = function () { if (prev) Lampa.Controller.toggle(prev); refreshSettings(); };
-        function applyAndReopen() {
-            applySettings(true);
-            setTimeout(openList, 0);
-        }
-        function openItem(idx) {
-            var list = extraPlaylists(), p = list[idx];
-            if (!p) return openList();
-            var enabled = p.enabled !== false;
-            Lampa.Select.show({
-                title: esc(p.name || ('Плейлист ' + (idx + 2))),
-                items: [
-                    { title: enabled ? 'Выключить' : 'Включить', act: 'toggle' },
-                    { title: 'Переименовать', act: 'name' },
-                    { title: 'Изменить ссылку', act: 'url' },
-                    { title: 'Ссылка на EPG' + (p.epg ? ' (задана)' : ''), act: 'epg' },
-                    { title: 'Удалить', act: 'del' }
-                ],
-                onBack: function () { setTimeout(openList, 0); },
-                onSelect: function (a) {
-                    if (a.act === 'toggle') {
-                        p.enabled = !enabled;
-                        saveExtraPlaylists(list);
-                        applyAndReopen();
-                    } else if (a.act === 'name') {
-                        Lampa.Input.edit({ title: 'Название плейлиста', free: true, nosave: true, value: p.name || '' }, function (v) {
-                            var nm = String(v || '').trim();
-                            if (nm) { p.name = nm; saveExtraPlaylists(list); applyAndReopen(); }
-                            else setTimeout(function () { openItem(idx); }, 0);
-                        });
-                    } else if (a.act === 'url') {
-                        Lampa.Input.edit({ title: 'Ссылка M3U/M3U8', free: true, nosave: true, value: p.url || '' }, function (v) {
-                            var u = String(v || '').trim();
-                            if (u) { p.url = u; saveExtraPlaylists(list); applyAndReopen(); }
-                            else setTimeout(function () { openItem(idx); }, 0);
-                        });
-                    } else if (a.act === 'epg') {
-                        Lampa.Input.edit({ title: 'Ссылка на EPG (пусто — авто)', free: true, nosave: true, value: p.epg || '' }, function (v) {
-                            if (v !== undefined && v !== null) { p.epg = String(v).trim(); saveExtraPlaylists(list); applyAndReopen(); }
-                            else setTimeout(function () { openItem(idx); }, 0);
-                        });
-                    } else if (a.act === 'del') {
-                        setTimeout(function () {
-                            Lampa.Select.show({
-                                title: 'Удалить плейлист «' + esc(p.name || ('Плейлист ' + (idx + 2))) + '»?',
-                                items: [
-                                    { title: 'Да, удалить', act: 'yes' },
-                                    { title: 'Отмена', act: 'no' }
-                                ],
-                                onBack: function () { setTimeout(function () { openItem(idx); }, 0); },
-                                onSelect: function (c) {
-                                    if (c.act !== 'yes') return setTimeout(function () { openItem(idx); }, 0);
-                                    if (activePlaylistId() === p.id) Lampa.Storage.set(K.activePl, 'all');
-                                    list.splice(idx, 1);
-                                    saveExtraPlaylists(list);
-                                    applyAndReopen();
-                                }
-                            });
-                        }, 0);
-                    }
-                }
-            });
-        }
-        function addNew() {
-            Lampa.Input.edit({ title: 'Ссылка на дополнительный плейлист', free: true, nosave: true, value: '' }, function (u) {
-                var url = String(u || '').trim();
-                if (!url) return setTimeout(openList, 0);
-                setTimeout(function () {
-                    var list = extraPlaylists();
-                    Lampa.Input.edit({ title: 'Название (необязательно)', free: true, nosave: true, value: 'Плейлист ' + (list.length + 2) }, function (nm) {
-                        var id = 'pl_' + Date.now();
-                        list.push({ id: id, name: String(nm || '').trim() || ('Плейлист ' + (list.length + 2)), url: url, epg: '', enabled: true });
-                        saveExtraPlaylists(list);
-                        applyAndReopen();
-                    });
-                }, 0);
-            });
-        }
-        function openList() {
-            var list = extraPlaylists();
-            var items = [{ title: '+ Добавить плейлист', act: 'add' }];
-            list.forEach(function (p, i) {
-                var st = S.plStatus && S.plStatus[p.id];
-                var badge = p.enabled === false ? ' [выкл]' : st ? (st.ok ? ' [' + st.count + ' кан.]' : ' [ошибка]') : '';
-                items.push({ title: esc((p.name || ('Плейлист ' + (i + 2))) + badge), act: 'item', idx: i });
-            });
-            Lampa.Select.show({
-                title: 'Дополнительные плейлисты',
-                items: items,
-                onBack: back,
-                onSelect: function (a) {
-                    if (a.act === 'add') setTimeout(addNew, 0);
-                    else setTimeout(function () { openItem(a.idx); }, 0);
-                }
-            });
-        }
-        openList();
     }
 
     function addSettings() {

@@ -580,13 +580,18 @@ window.IptvPlayer = (function () {
         m.noteTimer = setTimeout(function () { if (st && st.mv) st.mv.note.style.display = 'none'; }, 2400);
     }
     function mvDestroyPaneStream(p) {
+        p.gen = (p.gen || 0) + 1;
         if (p.hls) {
             try { p.hls.destroy(); } catch (e) { }
             p.hls = null;
         }
         if (p.vid) {
             try { if (p.vid.pause) p.vid.pause(); } catch (e) { }
-            try { p.vid.removeAttribute && p.vid.removeAttribute('src'); p.vid.src = ''; if (p.vid.load) p.vid.load(); } catch (e) { }
+            try {
+                if (typeof p.vid.removeAttribute === 'function') p.vid.removeAttribute('src');
+                else p.vid.src = '';
+                if (p.vid.load) p.vid.load();
+            } catch (e) { }
         }
     }
     function mvShowPaneError(idx, msg) {
@@ -610,6 +615,9 @@ window.IptvPlayer = (function () {
         var p = st.mv.panes[idx];
         if (!p || !p.ch) return;
         mvDestroyPaneStream(p);
+        var gen = p.gen = (p.gen || 0) + 1;
+        function curIdx() { return st && st.mv ? st.mv.panes.indexOf(p) : -1; }
+        function alive() { return st && st.mv && p.gen === gen && curIdx() >= 0; }
         mvHidePaneError(idx);
         var url = p.ch.url;
         var vid = p.vid;
@@ -621,31 +629,41 @@ window.IptvPlayer = (function () {
             vid.setAttribute('webkit-playsinline', '');
         }
         function tryPlay() {
-            if (!st || !st.mv || p.vid !== vid) return;
-            if (typeof vid.play !== 'function') return;
-            var pr = vid.play();
-            if (pr && typeof pr.catch === 'function') {
-                pr.catch(function (err) {
-                    if (!st || !st.mv) return;
-                    if (!vid.muted) {
-                        vid.muted = true;
-                        var pr2 = vid.play();
-                        if (pr2 && typeof pr2.catch === 'function') pr2.catch(function () { mvShowPaneError(idx, 'Не удалось запустить поток'); });
-                    } else if (err && err.name !== 'AbortError') {
-                        mvShowPaneError(idx, 'Не удалось запустить поток');
-                    }
-                });
+            if (!alive() || p.vid !== vid || typeof vid.play !== 'function') return;
+            try {
+                var pr = vid.play();
+                if (pr && typeof pr.catch === 'function') {
+                    pr.catch(function (err) {
+                        if (!alive()) return;
+                        if (!vid.muted) {
+                            vid.muted = true;
+                            try {
+                                var pr2 = vid.play();
+                                if (pr2 && typeof pr2.catch === 'function') pr2.catch(function () { var ci = curIdx(); if (ci >= 0) mvShowPaneError(ci, 'Не удалось запустить поток'); });
+                            } catch (e2) {
+                                var ci2 = curIdx(); if (ci2 >= 0) mvShowPaneError(ci2, 'Не удалось запустить поток');
+                            }
+                        } else if (err && err.name !== 'AbortError') {
+                            var ci = curIdx(); if (ci >= 0) mvShowPaneError(ci, 'Не удалось запустить поток');
+                        }
+                    });
+                }
+            } catch (e) {
+                var ci = curIdx();
+                if (ci >= 0) mvShowPaneError(ci, 'Не удалось запустить поток');
             }
         }
         function fallbackNative() {
-            if (!st || !st.mv || p.ch.url !== url) return;
+            if (!alive() || p.ch.url !== url) return;
             mvDestroyPaneStream(p);
+            gen = p.gen = (p.gen || 0) + 1;
             try {
                 vid.src = url;
                 if (typeof vid.load === 'function') vid.load();
                 tryPlay();
             } catch (e) {
-                mvShowPaneError(idx, 'Ошибка декодера: ' + (e && e.message || e));
+                var ci = curIdx();
+                if (ci >= 0) mvShowPaneError(ci, 'Ошибка декодера: ' + (e && e.message || e));
             }
         }
         try {
@@ -663,33 +681,35 @@ window.IptvPlayer = (function () {
                 var mediaRetries = 0, netRetries = 0;
                 p.hls = hls;
                 hls.on(E.MANIFEST_PARSED || 'hlsManifestParsed', function () {
-                    if (st && st.mv && p.hls === hls) tryPlay();
+                    if (alive() && p.hls === hls) tryPlay();
                 });
                 hls.on(E.ERROR || 'hlsError', function (ev, data) {
-                    if (!st || !st.mv || p.hls !== hls || !data || !data.fatal) return;
+                    if (!alive() || p.hls !== hls || !data || !data.fatal) return;
+                    var ci = curIdx();
+                    if (ci < 0) return;
                     var type = data.type;
                     if (type === (T.MEDIA_ERROR || 'mediaError')) {
                         if (mediaRetries === 0) {
                             mediaRetries++;
-                            plog('mv pane#' + idx + ' hls recoverMediaError');
+                            plog('mv pane#' + ci + ' hls recoverMediaError');
                             try { hls.recoverMediaError(); return; } catch (e) { }
                         } else if (mediaRetries === 1) {
                             mediaRetries++;
-                            plog('mv pane#' + idx + ' hls swapAudioCodec + recoverMediaError');
+                            plog('mv pane#' + ci + ' hls swapAudioCodec + recoverMediaError');
                             try { hls.swapAudioCodec(); hls.recoverMediaError(); return; } catch (e) { }
                         }
                         // на части ТВ/Safari нативный <video> переваривает кодек, который отклонил MSE/Hls.js
                         if (typeof vid.canPlayType === 'function' && vid.canPlayType('application/vnd.apple.mpegurl')) {
-                            plog('mv pane#' + idx + ' fallback native after mediaError');
+                            plog('mv pane#' + ci + ' fallback native after mediaError');
                             return fallbackNative();
                         }
-                        mvShowPaneError(idx, 'Ошибка потока (HLS: mediaError)');
+                        mvShowPaneError(ci, 'Ошибка потока (HLS: mediaError)');
                     } else if (type === (T.NETWORK_ERROR || 'networkError') && netRetries < 2) {
                         netRetries++;
-                        plog('mv pane#' + idx + ' hls startLoad retry=' + netRetries);
-                        try { hls.startLoad(); } catch (e) { mvShowPaneError(idx, 'Ошибка сети (HLS)'); }
+                        plog('mv pane#' + ci + ' hls startLoad retry=' + netRetries);
+                        try { hls.startLoad(); } catch (e) { mvShowPaneError(ci, 'Ошибка сети (HLS)'); }
                     } else {
-                        mvShowPaneError(idx, 'Ошибка потока (HLS' + (type ? ': ' + type : '') + ')');
+                        mvShowPaneError(ci, 'Ошибка потока (HLS' + (type ? ': ' + type : '') + ')');
                     }
                 });
                 hls.loadSource(url);
@@ -699,7 +719,8 @@ window.IptvPlayer = (function () {
                 tryPlay();
             }
         } catch (e) {
-            mvShowPaneError(idx, 'Ошибка декодера: ' + (e && e.message || e));
+            var ci = curIdx();
+            if (ci >= 0) mvShowPaneError(ci, 'Ошибка декодера: ' + (e && e.message || e));
         }
     }
     function mvDiffPlaylists() {
@@ -818,7 +839,10 @@ window.IptvPlayer = (function () {
         errBtns.appendChild(bRetry); errBtns.appendChild(bClose);
         errBox.appendChild(errText); errBox.appendChild(errBtns);
         vid.addEventListener('error', function () {
-            if (!st || !st.mv) return;
+            if (!st || !st.mv || !obj.ch) return;
+            // игнорируем ложное событие error после очистки src в mvDestroyPaneStream
+            var hasSrc = !!(obj.hls || (typeof vid.getAttribute === 'function' ? vid.getAttribute('src') : vid.src));
+            if (!hasSrc) return;
             var curIdx = st.mv.panes.indexOf(obj);
             if (curIdx >= 0) mvShowPaneError(curIdx, 'Ошибка воспроизведения потока');
         });
@@ -903,7 +927,7 @@ window.IptvPlayer = (function () {
     function canPiP() {
         var v = video();
         if (!v) return false;
-        if (typeof v.requestPictureInPicture === 'function' && (!document.pictureInPictureEnabled || document.pictureInPictureEnabled)) return true;
+        if (typeof v.requestPictureInPicture === 'function' && document.pictureInPictureEnabled !== false) return true;
         if (typeof v.webkitSetPresentationMode === 'function') {
             if (!v.webkitSupportsPresentationMode || v.webkitSupportsPresentationMode('picture-in-picture')) return true;
         }

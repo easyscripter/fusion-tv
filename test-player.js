@@ -368,12 +368,19 @@ assert.strictEqual(toggled[toggled.length - 1], 'prev');
     Lampa.Storage.field = origField;
     Lampa.PlayerVideo.playpause = origPP2;
 
-    // 6. PiP (картинка в картинке) через меню «⋯ Ещё»
+    // 6. PiP (картинка в картинке) через меню «⋯ Ещё» и скрытие при document.pictureInPictureEnabled === false
     run(A, () => {
         let pipCalled = 0;
+        const origPipEnabled = global.document.pictureInPictureEnabled;
+        global.document.pictureInPictureEnabled = true;
         videoObj = { currentTime: 5, paused: false, requestPictureInPicture: () => { pipCalled++; } };
         openMore('pip');
         assert.strictEqual(pipCalled, 1, 'должен вызываться requestPictureInPicture');
+        global.document.pictureInPictureEnabled = false;
+        ctrl.enter();
+        btnByText('⋯ Ещё').onclick();
+        assert.strictEqual(lastSelect.items.find((x) => x.act === 'pip'), undefined, 'PiP не должен показываться при pictureInPictureEnabled === false');
+        global.document.pictureInPictureEnabled = origPipEnabled;
     });
 }
 

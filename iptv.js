@@ -3312,13 +3312,18 @@ window.IptvPlayer = (function () {
         m.noteTimer = setTimeout(function () { if (st && st.mv) st.mv.note.style.display = 'none'; }, 2400);
     }
     function mvDestroyPaneStream(p) {
+        p.gen = (p.gen || 0) + 1;
         if (p.hls) {
             try { p.hls.destroy(); } catch (e) { }
             p.hls = null;
         }
         if (p.vid) {
             try { if (p.vid.pause) p.vid.pause(); } catch (e) { }
-            try { p.vid.removeAttribute && p.vid.removeAttribute('src'); p.vid.src = ''; if (p.vid.load) p.vid.load(); } catch (e) { }
+            try {
+                if (typeof p.vid.removeAttribute === 'function') p.vid.removeAttribute('src');
+                else p.vid.src = '';
+                if (p.vid.load) p.vid.load();
+            } catch (e) { }
         }
     }
     function mvShowPaneError(idx, msg) {
@@ -3342,6 +3347,9 @@ window.IptvPlayer = (function () {
         var p = st.mv.panes[idx];
         if (!p || !p.ch) return;
         mvDestroyPaneStream(p);
+        var gen = p.gen = (p.gen || 0) + 1;
+        function curIdx() { return st && st.mv ? st.mv.panes.indexOf(p) : -1; }
+        function alive() { return st && st.mv && p.gen === gen && curIdx() >= 0; }
         mvHidePaneError(idx);
         var url = p.ch.url;
         var vid = p.vid;
@@ -3353,31 +3361,41 @@ window.IptvPlayer = (function () {
             vid.setAttribute('webkit-playsinline', '');
         }
         function tryPlay() {
-            if (!st || !st.mv || p.vid !== vid) return;
-            if (typeof vid.play !== 'function') return;
-            var pr = vid.play();
-            if (pr && typeof pr.catch === 'function') {
-                pr.catch(function (err) {
-                    if (!st || !st.mv) return;
-                    if (!vid.muted) {
-                        vid.muted = true;
-                        var pr2 = vid.play();
-                        if (pr2 && typeof pr2.catch === 'function') pr2.catch(function () { mvShowPaneError(idx, 'Не удалось запустить поток'); });
-                    } else if (err && err.name !== 'AbortError') {
-                        mvShowPaneError(idx, 'Не удалось запустить поток');
-                    }
-                });
+            if (!alive() || p.vid !== vid || typeof vid.play !== 'function') return;
+            try {
+                var pr = vid.play();
+                if (pr && typeof pr.catch === 'function') {
+                    pr.catch(function (err) {
+                        if (!alive()) return;
+                        if (!vid.muted) {
+                            vid.muted = true;
+                            try {
+                                var pr2 = vid.play();
+                                if (pr2 && typeof pr2.catch === 'function') pr2.catch(function () { var ci = curIdx(); if (ci >= 0) mvShowPaneError(ci, 'Не удалось запустить поток'); });
+                            } catch (e2) {
+                                var ci2 = curIdx(); if (ci2 >= 0) mvShowPaneError(ci2, 'Не удалось запустить поток');
+                            }
+                        } else if (err && err.name !== 'AbortError') {
+                            var ci = curIdx(); if (ci >= 0) mvShowPaneError(ci, 'Не удалось запустить поток');
+                        }
+                    });
+                }
+            } catch (e) {
+                var ci = curIdx();
+                if (ci >= 0) mvShowPaneError(ci, 'Не удалось запустить поток');
             }
         }
         function fallbackNative() {
-            if (!st || !st.mv || p.ch.url !== url) return;
+            if (!alive() || p.ch.url !== url) return;
             mvDestroyPaneStream(p);
+            gen = p.gen = (p.gen || 0) + 1;
             try {
                 vid.src = url;
                 if (typeof vid.load === 'function') vid.load();
                 tryPlay();
             } catch (e) {
-                mvShowPaneError(idx, 'Ошибка декодера: ' + (e && e.message || e));
+                var ci = curIdx();
+                if (ci >= 0) mvShowPaneError(ci, 'Ошибка декодера: ' + (e && e.message || e));
             }
         }
         try {
@@ -3395,33 +3413,35 @@ window.IptvPlayer = (function () {
                 var mediaRetries = 0, netRetries = 0;
                 p.hls = hls;
                 hls.on(E.MANIFEST_PARSED || 'hlsManifestParsed', function () {
-                    if (st && st.mv && p.hls === hls) tryPlay();
+                    if (alive() && p.hls === hls) tryPlay();
                 });
                 hls.on(E.ERROR || 'hlsError', function (ev, data) {
-                    if (!st || !st.mv || p.hls !== hls || !data || !data.fatal) return;
+                    if (!alive() || p.hls !== hls || !data || !data.fatal) return;
+                    var ci = curIdx();
+                    if (ci < 0) return;
                     var type = data.type;
                     if (type === (T.MEDIA_ERROR || 'mediaError')) {
                         if (mediaRetries === 0) {
                             mediaRetries++;
-                            plog('mv pane#' + idx + ' hls recoverMediaError');
+                            plog('mv pane#' + ci + ' hls recoverMediaError');
                             try { hls.recoverMediaError(); return; } catch (e) { }
                         } else if (mediaRetries === 1) {
                             mediaRetries++;
-                            plog('mv pane#' + idx + ' hls swapAudioCodec + recoverMediaError');
+                            plog('mv pane#' + ci + ' hls swapAudioCodec + recoverMediaError');
                             try { hls.swapAudioCodec(); hls.recoverMediaError(); return; } catch (e) { }
                         }
                         // на части ТВ/Safari нативный <video> переваривает кодек, который отклонил MSE/Hls.js
                         if (typeof vid.canPlayType === 'function' && vid.canPlayType('application/vnd.apple.mpegurl')) {
-                            plog('mv pane#' + idx + ' fallback native after mediaError');
+                            plog('mv pane#' + ci + ' fallback native after mediaError');
                             return fallbackNative();
                         }
-                        mvShowPaneError(idx, 'Ошибка потока (HLS: mediaError)');
+                        mvShowPaneError(ci, 'Ошибка потока (HLS: mediaError)');
                     } else if (type === (T.NETWORK_ERROR || 'networkError') && netRetries < 2) {
                         netRetries++;
-                        plog('mv pane#' + idx + ' hls startLoad retry=' + netRetries);
-                        try { hls.startLoad(); } catch (e) { mvShowPaneError(idx, 'Ошибка сети (HLS)'); }
+                        plog('mv pane#' + ci + ' hls startLoad retry=' + netRetries);
+                        try { hls.startLoad(); } catch (e) { mvShowPaneError(ci, 'Ошибка сети (HLS)'); }
                     } else {
-                        mvShowPaneError(idx, 'Ошибка потока (HLS' + (type ? ': ' + type : '') + ')');
+                        mvShowPaneError(ci, 'Ошибка потока (HLS' + (type ? ': ' + type : '') + ')');
                     }
                 });
                 hls.loadSource(url);
@@ -3431,7 +3451,8 @@ window.IptvPlayer = (function () {
                 tryPlay();
             }
         } catch (e) {
-            mvShowPaneError(idx, 'Ошибка декодера: ' + (e && e.message || e));
+            var ci = curIdx();
+            if (ci >= 0) mvShowPaneError(ci, 'Ошибка декодера: ' + (e && e.message || e));
         }
     }
     function mvDiffPlaylists() {
@@ -3550,7 +3571,10 @@ window.IptvPlayer = (function () {
         errBtns.appendChild(bRetry); errBtns.appendChild(bClose);
         errBox.appendChild(errText); errBox.appendChild(errBtns);
         vid.addEventListener('error', function () {
-            if (!st || !st.mv) return;
+            if (!st || !st.mv || !obj.ch) return;
+            // игнорируем ложное событие error после очистки src в mvDestroyPaneStream
+            var hasSrc = !!(obj.hls || (typeof vid.getAttribute === 'function' ? vid.getAttribute('src') : vid.src));
+            if (!hasSrc) return;
             var curIdx = st.mv.panes.indexOf(obj);
             if (curIdx >= 0) mvShowPaneError(curIdx, 'Ошибка воспроизведения потока');
         });
@@ -3635,7 +3659,7 @@ window.IptvPlayer = (function () {
     function canPiP() {
         var v = video();
         if (!v) return false;
-        if (typeof v.requestPictureInPicture === 'function' && (!document.pictureInPictureEnabled || document.pictureInPictureEnabled)) return true;
+        if (typeof v.requestPictureInPicture === 'function' && document.pictureInPictureEnabled !== false) return true;
         if (typeof v.webkitSetPresentationMode === 'function') {
             if (!v.webkitSupportsPresentationMode || v.webkitSupportsPresentationMode('picture-in-picture')) return true;
         }
@@ -5346,7 +5370,7 @@ window.IptvPlayer = (function () {
     }
     function plOpt(plId, field, def) {
         var all = plOptsAll();
-        if (plId && all[plId] && field in all[plId]) return all[plId][field];
+        if (plId && Object.prototype.hasOwnProperty.call(all, plId) && all[plId] && Object.prototype.hasOwnProperty.call(all[plId], field)) return all[plId][field];
         return def;
     }
     function setPlOpt(plId, field, val) {
@@ -6087,7 +6111,7 @@ window.IptvPlayer = (function () {
             setActivePlaylist(pl.id);
             setMode('guide');
             var saved = Lampa.Storage.get(K.cat, 'fav');
-            cat = (saved === 'fav' && !favChannels().length) || (saved === 'recent' && !recentOn()) || (saved.indexOf('g:') === 0 && !S.channels.some(function (c) { return 'g:' + c.group === saved; })) ? 'all' : saved;
+            cat = (saved === 'fav' && !favChannels().length) || (saved === 'recent' && !recentOn(pl.id)) || (saved.indexOf('g:') === 0 && !S.channels.some(function (c) { return 'g:' + c.group === saved; })) ? 'all' : saved;
             buildMenu();
             showCat(cat, false);
             Lampa.Controller.toggle('iptv_menu');
@@ -6120,9 +6144,13 @@ window.IptvPlayer = (function () {
                         }
                         if (!S.raw || !S.raw.length) {
                             self.activity.loader(true);
-                            loadPlaylist().catch(function () { }).then(function () {
+                            loadPlaylist().then(function () {
                                 self.activity.loader(false);
                                 openSelectedPlaylist(pl);
+                            }).catch(function (e) {
+                                self.activity.loader(false);
+                                renderPlaylistsScreen();
+                                Lampa.Noty.show(esc(String(e && e.message || e || 'Не удалось загрузить плейлист')));
                             });
                         } else {
                             openSelectedPlaylist(pl);
@@ -6358,7 +6386,7 @@ window.IptvPlayer = (function () {
             S.channels.forEach(function (c) { groups[c.group] = (groups[c.group] || 0) + 1; order[c.group] = c.groupOrder; });
             var list = [{ id: 'back_pls', name: '← К плейлистам', n: '' }];
             list.push({ id: 'search', name: 'Поиск', n: query }, { id: 'fav', name: '★ Избранное', n: favChannels().length }, { id: 'all', name: 'Все', n: S.channels.length });
-            if (recentOn()) list.splice(list.length - 1, 0, { id: 'recent', name: 'Недавнее', n: recentChannels().length });
+            if (recentOn(activePlaylistId())) list.splice(list.length - 1, 0, { id: 'recent', name: 'Недавнее', n: recentChannels().length });
             Object.keys(groups).sort(function (a, b) { return order[a] - order[b]; }).forEach(function (g) { list.push({ id: 'g:' + g, name: g, n: groups[g] }); });
             list.push({ id: 'reload', name: '⟳ Обновить плейлист', n: '' });
             menuScroll.clear(); menuScroll.reset(); menuEls = {};
@@ -6640,7 +6668,8 @@ window.IptvPlayer = (function () {
             }
             this.activity.loader(true);
             loadPlaylist().then(function () {
-                if (autoOn() && Date.now() - S.epgUpdated > everyHours() * 3600000 && epgUrl()) { clearTimeout(S.epgTimer); S.epgTimer = setTimeout(updateEpg, 3000); }
+                var act = activePlaylistId();
+                if (autoOn(act) && Date.now() - S.epgUpdated > everyHours(act) * 3600000 && epgUrl()) { clearTimeout(S.epgTimer); S.epgTimer = setTimeout(updateEpg, 3000); }
             }).catch(function () {
                 S.raw = []; S.channels = [];
             }).then(function () {
@@ -6665,7 +6694,7 @@ window.IptvPlayer = (function () {
                 S.refresh = function () {
                     decorateNewYear(html);
                     if (mode === 'playlists') return renderPlaylistsScreen();
-                    if (cat === 'recent' && !recentOn()) cat = 'all';
+                    if (cat === 'recent' && !recentOn(activePlaylistId())) cat = 'all';
                     if (cat.indexOf('g:') === 0 && !S.channels.some(function (c) { return 'g:' + c.group === cat; })) cat = 'all';
                     buildMenu(); showCat(cat, false);
                 };
@@ -6934,107 +6963,6 @@ window.IptvPlayer = (function () {
                 else { LOG.clear(); Lampa.Noty.show('Логи очищены'); back(); }
             }
         });
-    }
-
-    function managePlaylists() {
-        var prev = Lampa.Controller.enabled && Lampa.Controller.enabled().name;
-        var back = function () { if (prev) Lampa.Controller.toggle(prev); refreshSettings(); };
-        function applyAndReopen() {
-            applySettings(true);
-            setTimeout(openList, 0);
-        }
-        function openItem(idx) {
-            var list = extraPlaylists(), p = list[idx];
-            if (!p) return openList();
-            var enabled = p.enabled !== false;
-            Lampa.Select.show({
-                title: esc(p.name || ('Плейлист ' + (idx + 2))),
-                items: [
-                    { title: enabled ? 'Выключить' : 'Включить', act: 'toggle' },
-                    { title: 'Переименовать', act: 'name' },
-                    { title: 'Изменить ссылку', act: 'url' },
-                    { title: 'Ссылка на EPG' + (p.epg ? ' (задана)' : ''), act: 'epg' },
-                    { title: 'Удалить', act: 'del' }
-                ],
-                onBack: function () { setTimeout(openList, 0); },
-                onSelect: function (a) {
-                    if (a.act === 'toggle') {
-                        p.enabled = !enabled;
-                        saveExtraPlaylists(list);
-                        applyAndReopen();
-                    } else if (a.act === 'name') {
-                        Lampa.Input.edit({ title: 'Название плейлиста', free: true, nosave: true, value: p.name || '' }, function (v) {
-                            var nm = String(v || '').trim();
-                            if (nm) { p.name = nm; saveExtraPlaylists(list); applyAndReopen(); }
-                            else setTimeout(function () { openItem(idx); }, 0);
-                        });
-                    } else if (a.act === 'url') {
-                        Lampa.Input.edit({ title: 'Ссылка M3U/M3U8', free: true, nosave: true, value: p.url || '' }, function (v) {
-                            var u = String(v || '').trim();
-                            if (u) { p.url = u; saveExtraPlaylists(list); applyAndReopen(); }
-                            else setTimeout(function () { openItem(idx); }, 0);
-                        });
-                    } else if (a.act === 'epg') {
-                        Lampa.Input.edit({ title: 'Ссылка на EPG (пусто — авто)', free: true, nosave: true, value: p.epg || '' }, function (v) {
-                            if (v !== undefined && v !== null) { p.epg = String(v).trim(); saveExtraPlaylists(list); applyAndReopen(); }
-                            else setTimeout(function () { openItem(idx); }, 0);
-                        });
-                    } else if (a.act === 'del') {
-                        setTimeout(function () {
-                            Lampa.Select.show({
-                                title: 'Удалить плейлист «' + esc(p.name || ('Плейлист ' + (idx + 2))) + '»?',
-                                items: [
-                                    { title: 'Да, удалить', act: 'yes' },
-                                    { title: 'Отмена', act: 'no' }
-                                ],
-                                onBack: function () { setTimeout(function () { openItem(idx); }, 0); },
-                                onSelect: function (c) {
-                                    if (c.act !== 'yes') return setTimeout(function () { openItem(idx); }, 0);
-                                    if (activePlaylistId() === p.id) Lampa.Storage.set(K.activePl, 'all');
-                                    list.splice(idx, 1);
-                                    saveExtraPlaylists(list);
-                                    applyAndReopen();
-                                }
-                            });
-                        }, 0);
-                    }
-                }
-            });
-        }
-        function addNew() {
-            Lampa.Input.edit({ title: 'Ссылка на дополнительный плейлист', free: true, nosave: true, value: '' }, function (u) {
-                var url = String(u || '').trim();
-                if (!url) return setTimeout(openList, 0);
-                setTimeout(function () {
-                    var list = extraPlaylists();
-                    Lampa.Input.edit({ title: 'Название (необязательно)', free: true, nosave: true, value: 'Плейлист ' + (list.length + 2) }, function (nm) {
-                        var id = 'pl_' + Date.now();
-                        list.push({ id: id, name: String(nm || '').trim() || ('Плейлист ' + (list.length + 2)), url: url, epg: '', enabled: true });
-                        saveExtraPlaylists(list);
-                        applyAndReopen();
-                    });
-                }, 0);
-            });
-        }
-        function openList() {
-            var list = extraPlaylists();
-            var items = [{ title: '+ Добавить плейлист', act: 'add' }];
-            list.forEach(function (p, i) {
-                var st = S.plStatus && S.plStatus[p.id];
-                var badge = p.enabled === false ? ' [выкл]' : st ? (st.ok ? ' [' + st.count + ' кан.]' : ' [ошибка]') : '';
-                items.push({ title: esc((p.name || ('Плейлист ' + (i + 2))) + badge), act: 'item', idx: i });
-            });
-            Lampa.Select.show({
-                title: 'Дополнительные плейлисты',
-                items: items,
-                onBack: back,
-                onSelect: function (a) {
-                    if (a.act === 'add') setTimeout(addNew, 0);
-                    else setTimeout(function () { openItem(a.idx); }, 0);
-                }
-            });
-        }
-        openList();
     }
 
     function addSettings() {
