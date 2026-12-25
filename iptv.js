@@ -2297,7 +2297,7 @@ var qrcode = function() {
     return qrcode;
 }));
 return qrcode; })();
-window.IptvChangelog = "# Что нового в FusionTV\n\nНовую версию добавляйте сверху: `## номер` и пункты списком через `- `.\nНомер верхнего раздела становится версией плагина. После правки запустите `./build.sh`.\n\n## 0.10.0\n- Экран выбора плейлистов в стиле официального IPTV Lampa: кнопка «← К плейлистам», несколько плейлистов с индивидуальными настройками (EPG, QR, архив, 18+, недавнее, переименование включая основной) и подтверждение удаления\n- Бесплатный тестовый плейлист FusionTV (`demo.m3u`): 65 проверенных HTTPS-каналов по категориям «Федеральные», «Кино и сериалы», «Новости», «Спорт» и «Познавательные» с автопривязкой EPG (`epg.pw`)\n- Ежедневное автообновление `demo.m3u` через GitHub Actions с глубокой проверкой потоков до видеосегмента и CORS, публикация на GitHub Pages\n- Пункт «Бесплатный тестовый плейлист FusionTV» в меню «Добавить новый плейлист» для подключения в один клик\n- 2-экранный мультипросмотр в плеере (режимы 50/50 и Основной + PiP) с переключением звука ◀/▶, переключением каналов ▲/▼, сменой окон местами и восстановлением потока при ошибках\n- Обновлённая компактная плашка плеера: меню «⋯ Ещё», всегда видимая кнопка закрытия «✕», картинка в картинке (PiP) и перемотка прямого эфира («↺ С начала» + timeshift)\n- Новогоднее оформление (автоматически с 1 декабря по 15 января, либо принудительно вкл/выкл в настройках) и обновлённая векторная иконка плагина\n- Исправлен `Script error` при синхронном событии `external` в `IptvPlayer`, а также замечания ревью (`mvSwap`, `canPiP`, `plOpt`, `hasSrc` и индивидуальные настройки плейлистов)\n\n## 0.9.2\n- Исправлена вёрстка на iPad в альбомном режиме: интерфейс IPTV и Спорт-центра больше не обрезается в маленькое окно из-за боковой панели навигации\n\n## 0.9.1\n- Расширена поддержка архива: `timeshift` (hls.gd), наследование настроек архива из шапки `#EXTM3U`, а также форматы `flussonic`, `xc`, `append`, `default` и относительные шаблоны `catchup-source`\n- Автоматический переход `http://` → `https://` при загрузке плейлистов с 301-редиректом без CORS-заголовков\n- Раздел «Логи для поддержки» в «О плагине»: просмотр на экране, копирование, скачивание и передача на телефон по QR-коду с автоматической маскировкой токенов и паролей\n- Исправлена прокрутка и навигация в мастере настройки Спорт-центра: кнопки «Назад» и «Далее» закреплены внизу, пульт ТВ проходит весь список команд без перескока\n\n## 0.9\n- Каналы на главной странице Lampa: отдельные строки «FusionTV — Избранное» и «FusionTV — Недавние» с широкоформатными карточками, логотипом, текущей передачей и прогресс-баром из EPG\n- Строка «Fusion TV - Спорт-центр — Сегодня играют» на главной: сегодняшние матчи любимых команд из Спорт-центра с временем начала, живым счётом и переходом к трансляции\n- Запуск канала сразу по нажатию с главной; долгое нажатие открывает меню действий\n- Раздел «На главной» в настройках FusionTV: включение/выключение, выбор источника, показ «Сегодня играют» и позиция (вверху или внизу главной)\n- В плашке плеера появились пауза/воспроизведение (в эфире и архиве, с кнопки и аппаратных клавиш пульта), а также выбор аудиодорожки, субтитров и масштаба экрана\n- Архив из основного таймлайна, меню «Архив» и Спорт-центра теперь открывается в едином плеере FusionTV (с гидом, переключением каналов и кнопкой «Эфир»)\n- Исправлено выравнивание шапки турнирных таблиц в Спорт-центре по колонкам со значениями\n\n## 0.8\n- Анонимная статистика использования через Яндекс Метрику; выключается в «О плагине» переключателем «Анонимная статистика»\n\n## 0.7\n- Группа в Telegram @fusion_iptv_plugin: вопросы и новости\n- При первом запуске подсказки: как добавить плейлист по QR-коду или ссылкой и где что находится\n- Окно «Что нового» показывается один раз после обновления, открыть его снова можно в «О плагине»\n\n## 0.6\n- «Диагностика» в разделе «О плагине»: показывает, почему что-то не загружается\n\n## 0.4\n- Лампа больше не падает при загрузке телепрограммы на ТВ и планшетах\n\n## 0.3\n- Спорт-центр: матчи, таблицы и поиск канала с трансляцией\n";
+window.IptvChangelog = "# Что нового в FusionTV\n\nНовую версию добавляйте сверху: `## номер` и пункты списком через `- `.\nНомер верхнего раздела становится версией плагина. После правки запустите `./build.sh`.\n\n## 0.10.1\n- Перенос QR-ввода ссылок и отправки логов поддержки с `ntfy.sh` (начал блокировать кросс-доменные `POST` с `403`) на собственный relay в Yandex Cloud Functions (`relay/index.js`) с защитой от гонок (`ETag`/`If-Match`), поддержкой `lampa-log-*` и автоочисткой\n- Новая анонимная статистика и простой HTML-дашборд в Yandex Cloud Functions (`stats/index.js`): DAU, уникальные пользователи, установки, платформы, версии, запуски ТВ и ошибки загрузки плейлиста/EPG (`pl_err`, `epg_err`) с проверкой ключа через `timingSafeEqual`\n- Фоллбэк `logRnd` для генерации анонимного ID статистики на ТВ без `crypto.getRandomValues`, блокировка кнопки в `send.html` при невалидном `#topic`, уточнён срок хранения логов в `log.html` (1 час) и добавлены автотесты `test-relay.js`\n\n## 0.10.0\n- Экран выбора плейлистов в стиле официального IPTV Lampa: кнопка «← К плейлистам», несколько плейлистов с индивидуальными настройками (EPG, QR, архив, 18+, недавнее, переименование включая основной) и подтверждение удаления\n- Бесплатный тестовый плейлист FusionTV (`demo.m3u`): 65 проверенных HTTPS-каналов по категориям «Федеральные», «Кино и сериалы», «Новости», «Спорт» и «Познавательные» с автопривязкой EPG (`epg.pw`)\n- Ежедневное автообновление `demo.m3u` через GitHub Actions с глубокой проверкой потоков до видеосегмента и CORS, публикация на GitHub Pages\n- Пункт «Бесплатный тестовый плейлист FusionTV» в меню «Добавить новый плейлист» для подключения в один клик\n- 2-экранный мультипросмотр в плеере (режимы 50/50 и Основной + PiP) с переключением звука ◀/▶, переключением каналов ▲/▼, сменой окон местами и восстановлением потока при ошибках\n- Обновлённая компактная плашка плеера: меню «⋯ Ещё», всегда видимая кнопка закрытия «✕», картинка в картинке (PiP) и перемотка прямого эфира («↺ С начала» + timeshift)\n- Новогоднее оформление (автоматически с 1 декабря по 15 января, либо принудительно вкл/выкл в настройках) и обновлённая векторная иконка плагина\n- Исправлен `Script error` при синхронном событии `external` в `IptvPlayer`, а также замечания ревью (`mvSwap`, `canPiP`, `plOpt`, `hasSrc` и индивидуальные настройки плейлистов)\n\n## 0.9.2\n- Исправлена вёрстка на iPad в альбомном режиме: интерфейс IPTV и Спорт-центра больше не обрезается в маленькое окно из-за боковой панели навигации\n\n## 0.9.1\n- Расширена поддержка архива: `timeshift` (hls.gd), наследование настроек архива из шапки `#EXTM3U`, а также форматы `flussonic`, `xc`, `append`, `default` и относительные шаблоны `catchup-source`\n- Автоматический переход `http://` → `https://` при загрузке плейлистов с 301-редиректом без CORS-заголовков\n- Раздел «Логи для поддержки» в «О плагине»: просмотр на экране, копирование, скачивание и передача на телефон по QR-коду с автоматической маскировкой токенов и паролей\n- Исправлена прокрутка и навигация в мастере настройки Спорт-центра: кнопки «Назад» и «Далее» закреплены внизу, пульт ТВ проходит весь список команд без перескока\n\n## 0.9\n- Каналы на главной странице Lampa: отдельные строки «FusionTV — Избранное» и «FusionTV — Недавние» с широкоформатными карточками, логотипом, текущей передачей и прогресс-баром из EPG\n- Строка «Fusion TV - Спорт-центр — Сегодня играют» на главной: сегодняшние матчи любимых команд из Спорт-центра с временем начала, живым счётом и переходом к трансляции\n- Запуск канала сразу по нажатию с главной; долгое нажатие открывает меню действий\n- Раздел «На главной» в настройках FusionTV: включение/выключение, выбор источника, показ «Сегодня играют» и позиция (вверху или внизу главной)\n- В плашке плеера появились пауза/воспроизведение (в эфире и архиве, с кнопки и аппаратных клавиш пульта), а также выбор аудиодорожки, субтитров и масштаба экрана\n- Архив из основного таймлайна, меню «Архив» и Спорт-центра теперь открывается в едином плеере FusionTV (с гидом, переключением каналов и кнопкой «Эфир»)\n- Исправлено выравнивание шапки турнирных таблиц в Спорт-центре по колонкам со значениями\n\n## 0.8\n- Анонимная статистика использования через Яндекс Метрику; выключается в «О плагине» переключателем «Анонимная статистика»\n\n## 0.7\n- Группа в Telegram @fusion_iptv_plugin: вопросы и новости\n- При первом запуске подсказки: как добавить плейлист по QR-коду или ссылкой и где что находится\n- Окно «Что нового» показывается один раз после обновления, открыть его снова можно в «О плагине»\n\n## 0.6\n- «Диагностика» в разделе «О плагине»: показывает, почему что-то не загружается\n\n## 0.4\n- Лампа больше не падает при загрузке телепрограммы на ТВ и планшетах\n\n## 0.3\n- Спорт-центр: матчи, таблицы и поиск канала с трансляцией\n";
 // Ядро IPTV-плагина без привязки к Лампе: парсер M3U, ссылки архива, потоковый разбор XMLTV.
 // Работает и в браузере (window.IptvCore), и в node (module.exports).
 (function (root) {
@@ -5356,7 +5356,8 @@ window.IptvPlayer = (function () {
     var BASE_URL = (function () { try { return document.currentScript.src.replace(/[^\/]*$/, ''); } catch (e) { return ''; } })();
     var SENDER = BASE_URL ? BASE_URL + 'send.html' : '';
     var LOG_PAGE = (BASE_URL || 'https://easyscripter.github.io/fusion-tv/') + 'log.html';
-    var NTFY = 'https://ntfy.sh/';
+    var NTFY = 'https://functions.yandexcloud.net/d4e35o9r9v52gm639df9?topic=';
+    var STATS_URL = 'https://functions.yandexcloud.net/d4ekm5asftr1f26ccd98';
     var LOG = C.createLogger(120);
     function log(tag, msg) { try { LOG.push(tag, msg); } catch (e) { } }
 
@@ -5398,9 +5399,37 @@ window.IptvPlayer = (function () {
         var d = new Date(), m = d.getMonth(), day = d.getDate();
         return m === 11 || (m === 0 && day <= 15);
     }
+    function statUid() {
+        var u = String(Lampa.Storage.get('iptv_lite_uid', '') || '').trim();
+        if (!u) {
+            u = logRnd(12);
+            Lampa.Storage.set('iptv_lite_uid', u);
+        }
+        return u;
+    }
+    function errCode(msg) {
+        var s = String(msg || '').toLowerCase();
+        var m = /http\s*(\d{3})/.exec(s);
+        if (m) return 'http_' + m[1];
+        if (/timeout|не отвечает|abort/.test(s)) return 'timeout';
+        if (/decompress|gzip|потоковое чтение/.test(s)) return 'gzip';
+        if (/нет подходящих передач/.test(s)) return 'no_match';
+        if (/cors|fetch|network|failed/.test(s)) return 'network';
+        return 'other';
+    }
+    function sendStat(ev, meta) {
+        try {
+            if (!STATS_URL || !flag(K.stats, 'true') || typeof fetch !== 'function') return;
+            var pf = Lampa.Platform && Lampa.Platform.current ? String(Lampa.Platform.current() || '') : '';
+            var body = JSON.stringify({ e: ev, v: VERSION, p: pf || 'unknown', u: statUid(), m: meta || '' });
+            fetch(STATS_URL, { method: 'POST', body: body }).catch(function () { });
+        } catch (e) { }
+    }
     function stat(kind) {
         // сбой счётчика не должен мешать плагину
         try {
+            if (kind === 'installed') sendStat('install', '');
+            else if (kind === 'used') sendStat('open', '');
             if (!METRIKA) return;
             C.stat(kind, {
                 on: flag(K.stats, 'true'), date: new Date(),
@@ -5643,7 +5672,7 @@ window.IptvPlayer = (function () {
             var ts = Object.keys(types).map(function (k) { return k + ':' + types[k]; }).join(', ');
             log('playlist', 'ok pl=' + okCount + '/' + results.length + ' ch=' + allCh.length + ' arch=' + archCnt + (ts ? ' (' + ts + ')' : '') + (epg ? ' epg=' + epg : ''));
             return { channels: allCh, epg: epg, partial: okCount < results.length };
-        }).catch(function (e) { var msg = String(e && e.message || e); if (seq === loadSeq) S.plError = msg; log('playlist', 'err ' + msg); throw e; });
+        }).catch(function (e) { var msg = String(e && e.message || e); if (seq === loadSeq) S.plError = msg; sendStat('pl_err', errCode(msg)); log('playlist', 'err ' + msg); throw e; });
     }
     var DEMO_PLAYLIST_URL = 'https://easyscripter.github.io/fusion-tv/demo.m3u';
     var DEMO_PLAYLIST_NAME = 'FusionTV — Бесплатный тест';
@@ -5756,6 +5785,7 @@ window.IptvPlayer = (function () {
             map = plain;
             S.epg = map; S.epgUpdated = Date.now(); S.bounds = null;
             log('epg', 'ok ch=' + Object.keys(map).length + ' ' + ((Date.now() - epgStart) / 1000).toFixed(1) + 's');
+            sendStat('epg_ok', '');
             Lampa.Noty.show('EPG обновлён');
             // ошибка перерисовки экрана не должна мешать сохранению и показываться как ошибка загрузки
             try { if (S.onEpg) S.onEpg(); } catch (e) { }
@@ -5764,6 +5794,7 @@ window.IptvPlayer = (function () {
         }).catch(function (e) {
             map = null;
             S.epgError = String(e && e.message || e).replace(/^EPG:\s*/, '');
+            sendStat('epg_err', errCode(S.epgError));
             log('epg', 'err ' + S.epgError);
             Lampa.Noty.show('EPG: ' + esc(S.epgError));
         }).then(function () { S.busy = false; Lampa.Storage.set(K.epgRun, 0); });
@@ -5793,6 +5824,7 @@ window.IptvPlayer = (function () {
 
     // list — каналы текущей категории: по ним переключают каналы стрелки вверх/вниз, PgUp/PgDn и цифры
     function playLive(ch, list, arch) {
+        sendStat('play', arch ? 'archive' : 'live');
         IptvPlayer.open(ch, list, {
             progs: function (c) { return S.epg[c.id] || []; },
             now: now, hm: hm, dayLabel: dayLabel, archiveDays: archiveDaysFor, catchupUrl: C.catchupUrl, onPlay: remember, isFav: isFav, toggleFav: toggleFav, log: log,
@@ -5875,7 +5907,7 @@ window.IptvPlayer = (function () {
         function poll() {
             if (stop) return;
             if (Date.now() > until) return close();
-            fetch(NTFY + topic + '/json?poll=1&since=all').then(function (r) { return r.text(); }).then(function (t) {
+            fetch(NTFY + encodeURIComponent(topic)).then(function (r) { return r.text(); }).then(function (t) {
                 var got = null;
                 t.split('\n').forEach(function (l) {
                     if (!l) return;
@@ -6218,11 +6250,12 @@ window.IptvPlayer = (function () {
                     onSelect: function (a) {
                         if (a.act === 'demo') {
                             var demoRes = addDemoPlaylist();
-                            if (demoRes.changed) self.load();
+                            if (demoRes.changed) { sendStat('playlist_add', 'demo'); self.load(); }
                             else Lampa.Controller.toggle('iptv_pls');
                         } else if (a.act === 'qr') {
                             qrFlow(function (got) {
                                 if (got) {
+                                    sendStat('playlist_add', 'qr');
                                     self.load();
                                 } else {
                                     renderPlaylistsScreen();
@@ -6238,6 +6271,7 @@ window.IptvPlayer = (function () {
                                         var mainUrl = String(Lampa.Storage.get(K.url, '') || '').trim();
                                         if (!mainUrl) {
                                             Lampa.Storage.set(K.url, url);
+                                            sendStat('playlist_add', 'url');
                                             self.load();
                                             return;
                                         }
@@ -6246,6 +6280,7 @@ window.IptvPlayer = (function () {
                                             var id = 'pl_' + Date.now();
                                             list.push({ id: id, name: String(nm || '').trim() || ('Плейлист ' + (list.length + 2)), url: url, epg: '', enabled: true });
                                             saveExtraPlaylists(list);
+                                            sendStat('playlist_add', 'url');
                                             self.load();
                                         });
                                     }, 0);
@@ -6957,7 +6992,7 @@ window.IptvPlayer = (function () {
                 Lampa.Modal.open(params);
                 return;
             }
-            postText(NTFY + topic, chunks[i++]).then(next, function (e) {
+            postText(NTFY + encodeURIComponent(topic), chunks[i++]).then(next, function (e) {
                 logBusy = false;
                 Lampa.Noty.show('Не удалось отправить логи: ' + esc(String(e && e.message || e)));
                 back();
