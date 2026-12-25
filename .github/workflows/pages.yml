@@ -27,7 +27,11 @@ jobs:
           node-version: 20
       - run: sh build.sh
       - run: node test.js
-      - run: mkdir _site && cp iptv.js send.html _site/
+      - run: |
+          mkdir _site
+          cp iptv.js send.html _site/
+          if [ -f demo.m3u ]; then cp demo.m3u _site/; fi
+          if [ -f demo-status.json ]; then cp demo-status.json _site/; fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
