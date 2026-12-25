@@ -309,6 +309,37 @@
             return { channels: allCh, epg: epg, partial: okCount < results.length };
         }).catch(function (e) { var msg = String(e && e.message || e); if (seq === loadSeq) S.plError = msg; log('playlist', 'err ' + msg); throw e; });
     }
+    var DEMO_PLAYLIST_URL = 'https://easyscripter.github.io/fusion-tv/demo.m3u';
+    var DEMO_PLAYLIST_NAME = 'FusionTV — Бесплатный тест';
+
+    function addDemoPlaylist() {
+        var existing = allPlaylists().filter(function (p) { return p.url === DEMO_PLAYLIST_URL; })[0];
+        if (existing) {
+            if (existing.enabled === false) {
+                var lst = extraPlaylists().map(function (p) {
+                    if (String(p.url || '').trim() === DEMO_PLAYLIST_URL) p.enabled = true;
+                    return p;
+                });
+                saveExtraPlaylists(lst);
+                Lampa.Noty.show('Тестовый плейлист снова включён');
+                return { id: existing.id, changed: true };
+            }
+            Lampa.Noty.show('Тестовый плейлист уже добавлен');
+            return { id: existing.id, changed: false };
+        }
+        var mainUrl = String(Lampa.Storage.get(K.url, '') || '').trim();
+        if (!mainUrl) {
+            Lampa.Storage.set(K.url, DEMO_PLAYLIST_URL);
+            setPlOpt('main', 'name', DEMO_PLAYLIST_NAME);
+            return { id: 'main', changed: true };
+        }
+        var list = extraPlaylists();
+        var id = 'pl_' + Date.now();
+        list.push({ id: id, name: DEMO_PLAYLIST_NAME, url: DEMO_PLAYLIST_URL, epg: '', enabled: true });
+        saveExtraPlaylists(list);
+        return { id: id, changed: true };
+    }
+
     function extraPlaylists() {
         return arr(K.playlists).filter(function (x) { return x && typeof x === 'object' && String(x.url || '').trim(); });
     }
@@ -843,12 +874,17 @@
                 Lampa.Select.show({
                     title: 'Добавить новый плейлист',
                     items: [
+                        { title: 'Бесплатный тестовый плейлист FusionTV', act: 'demo' },
                         { title: 'Ввести ссылку M3U/M3U8', act: 'url' },
                         { title: 'Отправить с телефона (QR-код)', act: 'qr' }
                     ],
                     onBack: function () { Lampa.Controller.toggle('iptv_pls'); },
                     onSelect: function (a) {
-                        if (a.act === 'qr') {
+                        if (a.act === 'demo') {
+                            var demoRes = addDemoPlaylist();
+                            if (demoRes.changed) self.load();
+                            else Lampa.Controller.toggle('iptv_pls');
+                        } else if (a.act === 'qr') {
                             qrFlow(function (got) {
                                 if (got) {
                                     self.load();

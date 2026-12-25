@@ -1,0 +1,218 @@
+{
+  "title": "FusionTV — Бесплатный тест",
+  "epgUrl": "https://epg.pw/xmltv/epg_RU.xml.gz",
+  "sources": [
+    "https://iptv-org.github.io/iptv/languages/rus.m3u"
+  ],
+  "limits": {
+    "Федеральные": 20,
+    "Кино и сериалы": 25,
+    "Новости": 15,
+    "Спорт": 15,
+    "Познавательные": 20
+  },
+  "excludePatterns": [
+    "adult",
+    "erotic",
+    "18+",
+    "xxx",
+    "religious",
+    "3abn",
+    "angel tv",
+    "союз",
+    "спас",
+    "три ангела",
+    "tnt-music",
+    "shop",
+    "leomax",
+    "тдк",
+    "ювелирочка",
+    "thestream.cyou",
+    "test",
+    "placeholder"
+  ],
+  "federalPriority": [
+    "channel one (russia)",
+    "1tv.ru",
+    "первый канал",
+    "rossiya 1",
+    "rossiya1.ru",
+    "россия 1",
+    "match tv",
+    "matchtv.ru",
+    "матч тв",
+    "ntv.ru",
+    "нтв",
+    "5tv.ru",
+    "пятый канал",
+    "russia-k",
+    "rossiyak.ru",
+    "россия к",
+    "russia-24",
+    "rossiya24.ru",
+    "россия 24",
+    "karusel.ru",
+    "карусель",
+    "otr.ru",
+    "отр",
+    "tv centr",
+    "tvc.ru",
+    "тв центр",
+    "ren tv",
+    "rentv.ru",
+    "рен тв",
+    "sts.ru",
+    "стс",
+    "domashnij.ru",
+    "домашний",
+    "tv3.ru",
+    "тв-3",
+    "pyatnica.ru",
+    "пятница",
+    "zvezda.ru",
+    "zvezdahd",
+    "звезда",
+    "mirtv",
+    "mir.ru",
+    "tnt.ru",
+    "тнт",
+    "muztv.ru",
+    "муз-тв",
+    "360.ru"
+  ],
+  "manualChannels": [
+    {
+      "name": "Россия 1",
+      "tvgId": "Russia1.ru@SD",
+      "tvgLogo": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3e/Russia-1_Logo.svg/960px-Russia-1_Logo.svg.png",
+      "category": "Федеральные",
+      "url": "https://stream.smotrim.ru/hls2/russia1_plus1/playlist_5.m3u8"
+    },
+    {
+      "name": "НТВ HD",
+      "tvgId": "NTV.ru@HD",
+      "tvgLogo": "https://i.imgur.com/9r1BKzK.png",
+      "category": "Федеральные",
+      "url": "https://cdn.ntv.ru/ntv0/playlist.m3u8"
+    },
+    {
+      "name": "ТВЦ",
+      "tvgId": "TVCentr.ru@SD",
+      "tvgLogo": "https://upload.wikimedia.org/wikipedia/commons/7/72/TV_Tsentr_2013_Logo.svg",
+      "category": "Федеральные",
+      "url": "https://fs.uplink.kz/tvc/mono.m3u8?token=onlinetv"
+    },
+    {
+      "name": "Россия К",
+      "tvgId": "RussiaK.ru@SD",
+      "tvgLogo": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/45/Russia-Cultura.svg/960px-Russia-Cultura.svg.png",
+      "category": "Федеральные",
+      "url": "https://stream.smotrim.ru/hls2/russia_k/playlist_5.m3u8"
+    },
+    {
+      "name": "Карусель",
+      "tvgId": "Carousel.ru@SD",
+      "tvgLogo": "https://i.imgur.com/4wmnx1W.png",
+      "category": "Федеральные",
+      "url": "https://stream.russian-tv.com/stream?channel=karusel"
+    },
+    {
+      "name": "Звезда HD",
+      "tvgId": "Zvezda.ru@HD",
+      "tvgLogo": "https://i.imgur.com/4PAcpfM.png",
+      "category": "Федеральные",
+      "url": "https://tvzvezda.bonus-tv.ru/cdn/tvzvezda/playlist.m3u8"
+    },
+    {
+      "name": "Пятница!",
+      "tvgId": "Friday.ru@SD",
+      "tvgLogo": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0a/Pyatnitsa_logo.svg/512px-Pyatnitsa_logo.svg.png",
+      "category": "Федеральные",
+      "url": "https://vod.tuva.ru/friday/index.m3u8"
+    },
+    {
+      "name": "Домашний",
+      "tvgId": "Domashniy.ru@SD",
+      "tvgLogo": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/64/Domashniy_logo.svg/512px-Domashniy_logo.svg.png",
+      "category": "Федеральные",
+      "url": "https://streaming.televizor-24-tochka.ru/live/17.m3u8"
+    },
+    {
+      "name": "360°",
+      "tvgId": "360.ru@SD",
+      "tvgLogo": "https://i.imgur.com/VTJqdoX.png",
+      "category": "Федеральные",
+      "url": "https://cdn-evacoder-tv.facecast.io/evacoder_hls_hi/CkxfR1xNUAJwTgtXTBZTAJli/index.m3u8"
+    },
+    {
+      "name": "Звезда Плюс HD",
+      "tvgId": "ZvezdaPlus.ru@HD",
+      "tvgLogo": "https://i.imgur.com/4PAcpfM.png",
+      "category": "Федеральные",
+      "url": "https://tvzvezda.bonus-tv.ru/cdn/zvezdaplus/playlist.m3u8"
+    },
+    {
+      "name": "Россия 24 HD",
+      "tvgId": "Russia24.ru@SD",
+      "tvgLogo": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/66/Rossiya-24_Logo.svg/960px-Rossiya-24_Logo.svg.png",
+      "category": "Новости",
+      "url": "https://stream.smotrim.ru/hls2/givc11_hd/playlist_4.m3u8"
+    },
+    {
+      "name": "РБК ТВ",
+      "tvgId": "RBKTV.ru@SD",
+      "tvgLogo": "https://i.imgur.com/CwhmJby.png",
+      "category": "Новости",
+      "url": "https://online-video.rbc.ru/online2/rbctv.m3u8"
+    },
+    {
+      "name": "Известия HD",
+      "tvgId": "Izvestia.ru@SD",
+      "tvgLogo": "https://i.imgur.com/P9Q1b1R.png",
+      "category": "Новости",
+      "url": "https://igi-hls.cdnvideo.ru/igi/igi_tcode/playlist.m3u8"
+    },
+    {
+      "name": "Euronews Русский",
+      "tvgId": "Euronews.fr@Russian",
+      "tvgLogo": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0a/Euronews._2016_alternative_logo.png/512px-Euronews._2016_alternative_logo.png",
+      "category": "Новости",
+      "url": "https://cdn-euronews.akamaized.net/live/eds/euronews-ru/25071/index.m3u8"
+    },
+    {
+      "name": "RT News",
+      "tvgId": "RT.ru@News",
+      "tvgLogo": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Russia-today-logo.svg/512px-Russia-today-logo.svg.png",
+      "category": "Новости",
+      "url": "https://rt-glb.rttv.com/dvr/rtnews/playlist.m3u8"
+    },
+    {
+      "name": "DW Русский",
+      "tvgId": "DW.de@Russian",
+      "tvgLogo": "https://i.imgur.com/2W4u43c.png",
+      "category": "Новости",
+      "url": "https://dwamdstream110.akamaized.net/hls/live/2017971/dwstream110/master.m3u8"
+    },
+    {
+      "name": "Al Jazeera English",
+      "tvgId": "AlJazeera.qa@English",
+      "tvgLogo": "https://i.imgur.com/7bRVpnu.png",
+      "category": "Новости",
+      "url": "https://live-hls-apps-aje-fa.getaj.net/AJE/index.m3u8"
+    },
+    {
+      "name": "France 24 EN",
+      "tvgId": "France24.fr@English",
+      "tvgLogo": "https://i.imgur.com/1P7v1gL.png",
+      "category": "Новости",
+      "url": "https://static.france24.com/live/F24_EN_HI_HLS/live_web.m3u8"
+    },
+    {
+      "name": "RT Д (Документальный)",
+      "tvgId": "RTDocumentary.ru@Russian",
+      "tvgLogo": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Russia-today-logo.svg/512px-Russia-today-logo.svg.png",
+      "category": "Познавательные",
+      "url": "https://rt-doc.rttv.com/dvr/rtdru/playlist.m3u8"
+    }
+  ]
+}
