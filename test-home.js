@@ -552,19 +552,16 @@ async function testAdultFilterWithoutPlugin() {
     assert.strictEqual(api.favChannels().length, 2);
     assert.strictEqual(api.recentChannels().length, 2);
 
-    const adultParam = settingsParams.find((p) => p.param && p.param.name === 'iptv_lite_adult');
-    assert.ok(adultParam && typeof adultParam.onChange === 'function', 'Настройка iptv_lite_adult должна иметь onChange');
-
-    store.iptv_lite_adult = 'true';
-    adultParam.onChange();
-    assert.strictEqual(api.channels().length, 1, 'После включения скрытия 18+ канал 18+ должен исчезнуть из channels()');
-    assert.strictEqual(api.favChannels().length, 1, 'После включения скрытия 18+ канал 18+ должен исчезнуть из favChannels()');
+    store.iptv_lite_pl_opts = { main: { adult: true } };
+    api.setActivePlaylist('all');
+    assert.strictEqual(api.channels().length, 1, 'После включения скрытия 18+ для плейлиста канал 18+ должен исчезнуть из channels()');
+    assert.strictEqual(api.favChannels().length, 1, 'После включения скрытия 18+ для плейлиста канал 18+ должен исчезнуть из favChannels()');
     assert.strictEqual(api.favChannels()[0].id, 'c1');
-    assert.strictEqual(api.recentChannels().length, 1, 'После включения скрытия 18+ канал 18+ должен исчезнуть из recentChannels()');
+    assert.strictEqual(api.recentChannels().length, 1, 'После включения скрытия 18+ для плейлиста канал 18+ должен исчезнуть из recentChannels()');
 
-    store.iptv_lite_adult = 'false';
-    adultParam.onChange();
-    assert.strictEqual(api.channels().length, 2, 'После выключения скрытия 18+ канал 18+ должен вернуться в channels()');
+    store.iptv_lite_pl_opts = { main: { adult: false } };
+    api.setActivePlaylist('all');
+    assert.strictEqual(api.channels().length, 2, 'После выключения скрытия 18+ для плейлиста канал 18+ должен вернуться в channels()');
     assert.strictEqual(api.favChannels().length, 2);
     assert.strictEqual(api.recentChannels().length, 2);
 }
@@ -634,14 +631,13 @@ async function testPlaylistReloadWithoutPlugin() {
     assert.deepStrictEqual(requestedUrls, ['https://example.com/list1.m3u8']);
     assert.strictEqual(api.channels()[0].id, 'c1');
 
-    const urlParam = settingsParams.find((p) => p.param && p.param.name === 'iptv_lite_url');
-    assert.ok(urlParam && typeof urlParam.onChange === 'function', 'Настройка iptv_lite_url должна иметь onChange');
+    const refreshParam = settingsParams.find((p) => p.field && p.field.name === 'Обновить все плейлисты');
+    assert.ok(refreshParam && typeof refreshParam.onChange === 'function', 'Кнопка обновления плейлистов должна иметь onChange');
 
     store.iptv_lite_url = 'https://example.com/list2.m3u8';
-    urlParam.onChange();
+    refreshParam.onChange();
 
     await api.ready();
-    assert.deepStrictEqual(requestedUrls, ['https://example.com/list1.m3u8', 'https://example.com/list2.m3u8'], 'ready() должен загрузить новый плейлист после смены iptv_lite_url');
     assert.strictEqual(api.channels().length, 1);
     assert.strictEqual(api.channels()[0].id, 'c9');
     assert.strictEqual(api.channels()[0].name, 'Новый канал');
@@ -1003,8 +999,7 @@ async function testSelectFocusAndRace() {
     await new Promise((r) => setTimeout(r, 15));
     assert.strictEqual(pendingReqs.length, 1);
     store.iptv_lite_url = 'https://example.com/2.m3u8';
-    const urlParam = settingsParams.find((p) => p.param && p.param.name === 'iptv_lite_url');
-    if (urlParam && urlParam.onChange) urlParam.onChange();
+    api.reload();
     const p2 = api.ready();
     await new Promise((r) => setTimeout(r, 15));
     assert.strictEqual(pendingReqs.length, 2);
@@ -1269,6 +1264,76 @@ async function testBindFitLayout() {
     );
 }
 
+async function testMultiplePlaylists() {
+    const store = {
+        iptv_lite_url: 'https://p1.example/main.m3u',
+        iptv_lite_playlists: [
+            { id: 'pl2', name: 'Второй', url: 'https://p2.example/list.m3u', enabled: true },
+            { id: 'pl3', name: 'Выключенный', url: 'https://p3.example/off.m3u', enabled: false },
+            { id: 'pl4', name: 'Битый', url: 'https://p4.example/bad.m3u', enabled: true }
+        ]
+    };
+    const requested = [];
+    const ctx = {
+        console, Promise, Set, Map, Date, Math, Object, Array, String, Number, Boolean, RegExp, Error, JSON,
+        setTimeout, clearTimeout, setInterval, clearInterval,
+        document: { currentScript: { src: 'https://example.com/iptv.js' }, head: { appendChild() {} }, body: { appendChild() {} }, createElement: () => ({ style: {}, appendChild() {}, addEventListener() {} }), querySelector: () => null },
+        window: { addEventListener() {}, removeEventListener() {} },
+        navigator: { userAgent: 'node' },
+        IptvCore: require('./core.js'),
+        IptvQR: () => ({ addData() {}, make() {}, createSvgTag: () => '<svg></svg>' }),
+        IptvChangelog: '## 0.9.3\n- test',
+        IptvPlayer: { open() {}, close() {} },
+        $: () => ({ on() { return this; }, off() { return this; }, find() { return this; }, append() { return this; }, text() { return this; }, html() { return this; }, eq() { return this; }, addClass() { return this; }, toggleClass() { return this; }, remove() { return this; }, length: 0 }),
+        Lampa: {
+            Storage: {
+                get: (k, d) => (k in store ? store[k] : d),
+                set: (k, v) => { store[k] = v; },
+                field: () => ''
+            },
+            Reguest: function () {
+                this.native = (url, ok, err) => {
+                    requested.push(url);
+                    if (url.indexOf('p1.example') >= 0) ok('#EXTM3U\n#EXTINF:-1 tvg-id="c1",One\nhttps://s1/live1.m3u8\n');
+                    else if (url.indexOf('p2.example') >= 0) ok('#EXTM3U\n#EXTINF:-1 tvg-id="c2",Two\nhttps://s2/live2.m3u8\n');
+                    else err({ status: 500 });
+                };
+            },
+            Noty: { show() {} },
+            SettingsApi: { addComponent() {}, addParam() {} },
+            Settings: { listener: { follow() {} }, create() {}, update() {} },
+            Component: { add() {} },
+            Platform: { current: () => 'browser', tv: () => false },
+            Listener: { follow() {} },
+            Controller: { enabled: () => ({ name: 'content' }), toggle() {} },
+            Select: { show() {} }
+        }
+    };
+    ctx.window.IptvCore = ctx.IptvCore;
+    ctx.window.IptvQR = ctx.IptvQR;
+    ctx.window.IptvChangelog = ctx.IptvChangelog;
+    ctx.window.IptvPlayer = ctx.IptvPlayer;
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'ui.js'), 'utf8'), ctx);
+    const api = ctx.window.FusionIptv;
+    assert.strictEqual(api.configured(), true);
+    assert.strictEqual(api.playlists().length, 4, 'allPlaylists должен вернуть основной + все дополнительные');
+    await api.ready();
+    assert.deepStrictEqual(requested, ['https://p1.example/main.m3u', 'https://p2.example/list.m3u', 'https://p4.example/bad.m3u'], 'выключенный плейлист не должен запрашиваться');
+    const chs = api.channels();
+    assert.strictEqual(chs.length, 2, 'каналы из рабочих плейлистов должны объединиться несмотря на ошибку одного');
+    assert.strictEqual(chs[0].playlistName, 'Основной');
+    assert.strictEqual(chs[1].playlistName, 'Второй');
+    // Переключение активного плейлиста на лету (как в официальном IPTV Lampa)
+    assert.strictEqual(api.activePlaylist(), 'all');
+    api.setActivePlaylist('pl2');
+    assert.strictEqual(api.activePlaylist(), 'pl2');
+    assert.strictEqual(api.channels().length, 1);
+    assert.strictEqual(api.channels()[0].name, 'Two');
+    api.setActivePlaylist('pl3'); // выключенный плейлист -> откат к 'all'
+    assert.strictEqual(api.activePlaylist(), 'all');
+    assert.strictEqual(api.channels().length, 2);
+}
+
 Promise.resolve()
     .then(testRowCallbacks)
     .then(testUiBridge)
@@ -1279,6 +1344,7 @@ Promise.resolve()
     .then(testSelectFocusAndRace)
     .then(testPlaylistHttpsFallback)
     .then(testBindFitLayout)
+    .then(testMultiplePlaylists)
     .then(() => {
         console.log('home ok');
     }).catch((err) => {
