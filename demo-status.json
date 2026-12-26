@@ -1,16 +1,16 @@
 {
-  "updatedAt": "2026-12-25T10:17:46.970Z",
+  "updatedAt": "2026-12-26T11:02:27.239Z",
   "epgUrl": "https://epg.pw/xmltv/epg_RU.xml.gz",
-  "epgMatched": 34,
-  "totalChannels": 65,
-  "corsEnabled": 56,
-  "probedCandidates": 121,
-  "droppedCandidates": 26,
+  "epgMatched": 33,
+  "totalChannels": 63,
+  "corsEnabled": 54,
+  "probedCandidates": 120,
+  "droppedCandidates": 28,
   "categories": {
     "Федеральные": 9,
     "Кино и сериалы": 25,
     "Новости": 15,
-    "Спорт": 8,
+    "Спорт": 6,
     "Познавательные": 8
   }
 }
